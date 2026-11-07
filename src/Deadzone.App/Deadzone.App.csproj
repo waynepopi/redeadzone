@@ -30,13 +30,23 @@
     <PackageReference Include="ppy.SDL3-CS" Version="2026.722.0" />
   </ItemGroup>
 
-  <!-- HIDMaestro local DLL reference -->
+  <!-- HIDMaestro local DLL reference and license -->
   <ItemGroup>
     <Reference Include="HIDMaestro.Core">
-      <HintPath>..\..\lib\HIDMaestro\1.9.0\HIDMaestro.Core.dll</HintPath>
+      <HintPath>..\..\lib\HIDMaestro\2.0.3\HIDMaestro.Core.dll</HintPath>
       <Private>true</Private>
       <EmbedInteropTypes>false</EmbedInteropTypes>
     </Reference>
+    <None Include="..\..\lib\HIDMaestro\2.0.3\LICENSE">
+      <Link>LICENSE</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <None Include="..\..\lib\HIDMaestro\2.0.3\LICENSE">
+      <Link>LICENSE-HIDMaestro.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
   </ItemGroup>
 
   <!-- Project reference to Deadzone.Core -->

@@ -17,7 +17,7 @@ All notable changes to Deadzone will be documented in this file.
 - Manual refresh to re-enumerate connected gamepads
 
 **Deadzone processing**
-- Independent radial inner deadzone for left and right sticks (0 %–30 %)
+- Independent radial inner deadzone for left and right sticks (0 %–100 %)
 - Per-controller settings — each controller remembers its own left and right deadzone values
 
 **Drift analysis**
@@ -30,7 +30,7 @@ All notable changes to Deadzone will be documented in this file.
 - Real-time numeric X/Y readout for both raw and processed stick values
 
 **Virtual output**
-- HIDMaestro virtual Xbox Series X|S controller output (HIDMaestro.Core.dll v1.9.0)
+- HIDMaestro virtual Xbox Series X|S controller output (HIDMaestro.Core.dll v2.0.3)
 - Manual Enable / Disable — virtual output is off by default and must be explicitly started
 - Virtual controller uses the `xbox-series-xs-bt` profile
 

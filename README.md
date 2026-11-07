@@ -239,6 +239,6 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full details.
 
 | Library | Version | License |
 |---|---|---|
-| [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | 1.9.0 | MIT |
+| [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | 2.0.3 | MIT |
 | [ppy.SDL3-CS](https://github.com/ppy/SDL3-CS) | 2026.722.0 | MIT |
 | [SDL3](https://github.com/libsdl-org/SDL) | (via SDL3-CS) | zlib |

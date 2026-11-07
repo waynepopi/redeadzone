@@ -8,19 +8,19 @@ These notices are provided as required by the respective licenses.
 ## HIDMaestro
 
 **Project:** [hifihedgehog/HIDMaestro](https://github.com/hifihedgehog/HIDMaestro)  
-**Version:** 1.9.0  
+**Version:** 2.0.3  
 **License:** MIT  
 **Official source:** https://github.com/hifihedgehog/HIDMaestro
 
-Deadzone distributes `HIDMaestro.Core.dll` from the official HIDMaestro v1.9.0 release.
-The vendored binary is located at `lib/HIDMaestro/1.9.0/HIDMaestro.Core.dll`.
+Deadzone distributes `HIDMaestro.Core.dll` from the official HIDMaestro v2.0.3 release.
+The vendored binary is located at `lib/HIDMaestro/2.0.3/HIDMaestro.Core.dll`.
 
 **SHA-256 (HIDMaestro.Core.dll):**
 ```
-D613BE086178D34DEF0C8D3869E801B55CE16D49B7A6E4516281D067AA730D9A
+3DF800C35DE6724508F02A56BC4243A0B4DA6D13355BDE20881DCCB56C932218
 ```
 
-A copy of the HIDMaestro license is included at `lib/HIDMaestro/1.9.0/LICENSE.txt`.
+A copy of the upstream HIDMaestro license is included at `lib/HIDMaestro/2.0.3/LICENSE` and shipped alongside `HIDMaestro.Core.dll` in both the release ZIP and installer.
 
 HIDMaestro is not affiliated with or endorsed by Deadzone.
 

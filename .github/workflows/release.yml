@@ -62,7 +62,7 @@ jobs:
       - name: Verify critical publish outputs
         shell: pwsh
         run: |
-          $required = @('Deadzone.exe', 'HIDMaestro.Core.dll', 'SDL3.dll')
+          $required = @('Deadzone.exe', 'HIDMaestro.Core.dll', 'SDL3.dll', 'LICENSE')
           foreach ($f in $required) {
             $fp = "artifacts/publish/win-x64/$f"
             if (-not (Test-Path $fp)) {

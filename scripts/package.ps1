@@ -95,7 +95,7 @@ if ($LASTEXITCODE -ne 0) { Write-Error "dotnet publish failed." }
 
 # --- Verify critical output files ---
 Write-Host "`n[5b] Verifying publish output..." -ForegroundColor Yellow
-$required = @("Deadzone.exe", "HIDMaestro.Core.dll", "SDL3.dll")
+$required = @("Deadzone.exe", "HIDMaestro.Core.dll", "SDL3.dll", "LICENSE")
 foreach ($f in $required) {
     $fp = Join-Path $PublishDir $f
     if (-not (Test-Path $fp)) {
