@@ -15,7 +15,9 @@ public sealed class ControllerPipeline : IDisposable
     private readonly IControllerInput _input;
     private readonly IVirtualController _output;
     private readonly SettingsService _settingsService;
-    private readonly SemaphoreSlim _outputLifecycleGate = new(1, 1);
+    // A controller switch must not split reading, calibrating and submitting a frame.
+    private readonly SemaphoreSlim _controllerGate = new(1, 1);
+    private readonly IdleCalibration _calibration = new();
     private readonly object _lock = new();
 
     private AppSettings _appSettings;
@@ -44,6 +46,7 @@ public sealed class ControllerPipeline : IDisposable
     // ── Observable state ─────────────────────────────────────────────────────
 
     public FrameSnapshot? LatestFrame => Volatile.Read(ref _latestFrame);
+    public DeadzoneSettings CurrentSettings => Volatile.Read(ref _deadzoneSettings);
     public bool IsControllerConnected => _isControllerConnected;
     public string ControllerName     => _controllerName;
     public string? LastError         => _lastError;
@@ -51,25 +54,14 @@ public sealed class ControllerPipeline : IDisposable
     public bool IsVirtualReady       => _isVirtualReady;
 
     public IReadOnlyList<ControllerDescriptor> AvailableControllers => _input.AvailableControllers;
-    public ControllerDescriptor? CurrentDescriptor                  => _input.CurrentDescriptor;
+    public ControllerDescriptor? CurrentDescriptor                  => _isControllerConnected ? _input.CurrentDescriptor : null;
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
     public void Initialize()
     {
-        // §40: output first, then input
-        try
-        {
-            _output.Initialize();
-            _isVirtualReady = true;
-        }
-        catch (Exception ex)
-        {
-            _lastError = $"Virtual controller initialization failed: {ex.Message}";
-            throw;
-        }
-
-        _input.Initialize(); // also runs immediate enumeration
+        // Preview and calibration do not need a virtual controller or its driver.
+        _input.Initialize();
         _isInitialized = true;
     }
 
@@ -90,7 +82,7 @@ public sealed class ControllerPipeline : IDisposable
     public void UpdateSettings(DeadzoneSettings settings)
     {
         if (settings == null) throw new ArgumentNullException(nameof(settings));
-        Volatile.Write(ref _deadzoneSettings, settings);
+        Volatile.Write(ref _deadzoneSettings, settings.Normalize());
     }
 
     public void UpdateAppSettings(AppSettings appSettings)
@@ -99,21 +91,14 @@ public sealed class ControllerPipeline : IDisposable
         Volatile.Write(ref _appSettings, appSettings);
     }
 
-    public void SaveDeadzoneForCurrentController(float leftDz, float rightDz)
+    public void SaveDeadzoneForCurrentController(DeadzoneSettings settings)
     {
-        var descriptor = _input.CurrentDescriptor;
+        var descriptor = CurrentDescriptor;
         if (descriptor == null) return;
 
-        var settings = Volatile.Read(ref _appSettings);
-        if (!settings.Controllers.TryGetValue(descriptor.Key, out var ctrlSettings))
-        {
-            ctrlSettings = new ControllerDeadzoneSettings { DisplayName = descriptor.DisplayName };
-            settings.Controllers[descriptor.Key] = ctrlSettings;
-        }
-
-        ctrlSettings.LeftStickDeadzone  = leftDz;
-        ctrlSettings.RightStickDeadzone = rightDz;
-        _settingsService.RequestSave(settings);
+        var appSettings = Volatile.Read(ref _appSettings);
+        appSettings.Controllers[descriptor.Key] = ControllerDeadzoneSettings.FromSettings(descriptor.DisplayName, settings);
+        _settingsService.RequestSave(appSettings);
     }
 
     // ── Controller switching ─────────────────────────────────────────────────
@@ -132,44 +117,17 @@ public sealed class ControllerPipeline : IDisposable
     /// </summary>
     public async Task<(bool Success, string? Error, DeadzoneSettings LoadedDeadzone)> SwitchControllerAsync(string targetKey)
     {
-        await _outputLifecycleGate.WaitAsync().ConfigureAwait(false);
+        await _controllerGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            // Disable output first (§spec: never silently keep virtual while switching)
-            if (_isOutputEnabled)
-            {
-                _isOutputEnabled = false;
-                try { _output.Stop(); } catch { /* swallow */ }
-            }
-
-            _input.Close();
-            _isControllerConnected = false;
-            _controllerName = string.Empty;
-            Volatile.Write(ref _latestFrame, null);
-
-            bool opened = _input.TryOpen(targetKey, out string? errMsg);
-            if (!opened)
-            {
-                return (false, errMsg ?? "Could not open controller.", DeadzoneSettings.Default);
-            }
-
-            _isControllerConnected = true;
-            _controllerName = _input.ControllerName;
-
-            // Update preferred key
-            var appSettings = Volatile.Read(ref _appSettings);
-            appSettings.PreferredControllerKey = _input.CurrentDescriptor?.Key ?? targetKey;
-            _settingsService.RequestSave(appSettings);
-
-            // Load per-controller deadzone
-            DeadzoneSettings loadedDz = LoadDeadzoneForKey(appSettings, appSettings.PreferredControllerKey);
-            Volatile.Write(ref _deadzoneSettings, loadedDz);
-
-            return (true, null, loadedDz);
+            Disconnect();
+            if (!TryConnect(targetKey, out var error))
+                return (false, error ?? "Could not open controller.", DeadzoneSettings.Default);
+            return (true, null, CurrentSettings);
         }
         finally
         {
-            _outputLifecycleGate.Release();
+            _controllerGate.Release();
         }
     }
 
@@ -177,12 +135,12 @@ public sealed class ControllerPipeline : IDisposable
 
     public async Task<bool> EnableOutputAsync()
     {
-        await _outputLifecycleGate.WaitAsync().ConfigureAwait(false);
+        await _controllerGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!_isInitialized || !_isVirtualReady)
+            if (!_isInitialized)
             {
-                _lastError = "Subsystems not initialized.";
+                _lastError = "Controller input is not initialized.";
                 return false;
             }
 
@@ -199,35 +157,49 @@ public sealed class ControllerPipeline : IDisposable
 
             try
             {
-                await Task.Run(() => _output.Start()).ConfigureAwait(false);
+                await Task.Run(() =>
+                {
+                    if (!_isVirtualReady)
+                    {
+                        _output.Initialize();
+                        _isVirtualReady = true;
+                    }
+                    if (!_input.IsConnected)
+                        throw new InvalidOperationException("The physical controller disconnected.");
+                    _output.Start();
+                }).ConfigureAwait(false);
                 _isOutputEnabled = true;
                 return true;
             }
             catch (Exception ex)
             {
                 _isOutputEnabled = false;
-                try { _output.Stop(); } catch { /* swallow */ }
-                _lastError = $"Failed to start virtual controller: {ex.Message}";
+                if (_isVirtualReady)
+                    StopOutput();
+                _lastError = $"Could not enable virtual output: {ex.Message}";
                 return false;
             }
         }
         finally
         {
-            _outputLifecycleGate.Release();
+            _controllerGate.Release();
         }
     }
 
     public async Task DisableOutputAsync()
     {
-        await _outputLifecycleGate.WaitAsync().ConfigureAwait(false);
+        await _controllerGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            _isOutputEnabled = false;
-            await Task.Run(() => _output.Stop()).ConfigureAwait(false);
+            if (_isOutputEnabled)
+            {
+                _isOutputEnabled = false;
+                await Task.Run(StopOutput).ConfigureAwait(false);
+            }
         }
         finally
         {
-            _outputLifecycleGate.Release();
+            _controllerGate.Release();
         }
     }
 
@@ -252,19 +224,14 @@ public sealed class ControllerPipeline : IDisposable
             catch (Exception ex) { _lastError = ex.Message; }
         }
 
-        await _outputLifecycleGate.WaitAsync().ConfigureAwait(false);
+        await _controllerGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            _isOutputEnabled = false;
-            _output.Stop();
-            _input.Close();
-            _isControllerConnected = false;
-            _controllerName = string.Empty;
-            Volatile.Write(ref _latestFrame, null);
+            Disconnect();
         }
         finally
         {
-            _outputLifecycleGate.Release();
+            _controllerGate.Release();
         }
 
         lock (_lock)
@@ -286,7 +253,7 @@ public sealed class ControllerPipeline : IDisposable
         try   { StopMonitoringAsync().GetAwaiter().GetResult(); }
         catch { /* suppress */ }
 
-        _outputLifecycleGate.Wait();
+        _controllerGate.Wait();
         try
         {
             _output.Dispose();
@@ -294,156 +261,146 @@ public sealed class ControllerPipeline : IDisposable
         }
         finally
         {
-            _outputLifecycleGate.Release();
-            _outputLifecycleGate.Dispose();
+            _controllerGate.Release();
+            _controllerGate.Dispose();
         }
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    private void TeardownOnDisconnect()
+    private void StopOutput()
     {
-        _outputLifecycleGate.Wait();
-        try
-        {
-            _isOutputEnabled = false;
-            try { _output.Stop(); } catch (Exception ex) { _lastError = ex.Message; }
-            _input.Close();
-            Volatile.Write(ref _latestFrame, null);
-            _isControllerConnected = false;
-            _controllerName = string.Empty;
-        }
-        finally
-        {
-            _outputLifecycleGate.Release();
-        }
+        try { _output.Stop(); }
+        catch (Exception ex) { _lastError = ex.Message; }
     }
 
-    private static DeadzoneSettings LoadDeadzoneForKey(AppSettings appSettings, string? key)
+    // The following operations run under _controllerGate. Reset the idle window
+    // even when reopening the same device so old samples cannot cross sessions.
+    private void Disconnect()
     {
-        if (key != null && appSettings.Controllers.TryGetValue(key, out var ctrl))
+        _isControllerConnected = false;
+        _controllerName = string.Empty;
+        Volatile.Write(ref _latestFrame, null);
+        _calibration.Reset();
+        if (_isOutputEnabled)
         {
-            return new DeadzoneSettings(ctrl.LeftStickDeadzone, ctrl.RightStickDeadzone);
+            _isOutputEnabled = false;
+            StopOutput();
         }
-        return DeadzoneSettings.Default;
+        _input.Close();
+    }
+
+    private bool TryConnect(string? targetKey, out string? error)
+    {
+        try
+        {
+            if (!_input.TryOpen(targetKey, out error))
+                return false;
+
+            var descriptor = _input.CurrentDescriptor
+                ?? throw new InvalidOperationException("Missing controller information.");
+            var appSettings = Volatile.Read(ref _appSettings);
+            appSettings.Controllers.TryGetValue(descriptor.Key, out var profile);
+            var settings = profile?.ToSettings() ?? DeadzoneSettings.Default;
+            if (appSettings.PreferredControllerKey != descriptor.Key || profile?.DisplayName != descriptor.DisplayName)
+            {
+                appSettings.PreferredControllerKey = descriptor.Key;
+                appSettings.Controllers[descriptor.Key] = ControllerDeadzoneSettings.FromSettings(descriptor.DisplayName, settings);
+                _settingsService.RequestSave(appSettings);
+            }
+
+            Volatile.Write(ref _deadzoneSettings, settings);
+            _controllerName = _input.ControllerName;
+            _lastError = null;
+            _isControllerConnected = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Disconnect();
+            error = ex.Message;
+            return false;
+        }
     }
 
     private async Task MonitorLoopAsync(CancellationToken token)
     {
-        // On first run, attempt to open the preferred controller (or first available)
-        string? preferredKey = Volatile.Read(ref _appSettings).PreferredControllerKey;
+        var pollInterval = TimeSpan.FromMilliseconds(4);
+        var reconnectInterval = TimeSpan.FromMilliseconds(500);
+        long lastDiscovery = Environment.TickCount64;
+        using var timer = new PeriodicTimer(pollInterval);
 
         while (!token.IsCancellationRequested)
         {
-            // Phase 1: Disconnected — try to (re)open
-            if (!_input.IsOpen || !_input.IsConnected)
+            await _controllerGate.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                _isControllerConnected = false;
-                _controllerName = string.Empty;
-                Volatile.Write(ref _latestFrame, null);
-
-                bool opened = false;
-                try
+                if (!_isControllerConnected)
                 {
-                    opened = _input.TryOpen(preferredKey, out string? errorMsg);
-                    if (opened)
-                    {
-                        _isControllerConnected = true;
-                        _controllerName = _input.ControllerName;
-                        _lastError = null;
-
-                        // Update preferred key if this was a first-run open
-                        var appSettings = Volatile.Read(ref _appSettings);
-                        string? newKey = _input.CurrentDescriptor?.Key;
-                        if (newKey != null && appSettings.PreferredControllerKey != newKey)
-                        {
-                            appSettings.PreferredControllerKey = newKey;
-                            preferredKey = newKey;
-                            _settingsService.RequestSave(appSettings);
-                        }
-
-                        // Load per-controller deadzone for new session
-                        DeadzoneSettings dz = LoadDeadzoneForKey(appSettings, newKey);
-                        Volatile.Write(ref _deadzoneSettings, dz);
-                    }
-                    else
-                    {
-                        // Do NOT silently substitute a different controller — just wait
-                        if (errorMsg != null && errorMsg != "No controller detected." && errorMsg != "Preferred controller not found.")
-                        {
-                            _lastError = errorMsg;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _lastError = ex.Message;
+                    // Read the current preference on every retry, including after a manual switch.
+                    var preferredKey = Volatile.Read(ref _appSettings).PreferredControllerKey;
+                    if (!TryConnect(preferredKey, out var error) &&
+                        error is not (null or "No controller detected." or "Preferred controller not found."))
+                        _lastError = error;
                 }
 
-                if (!opened)
-                {
-                    try { await Task.Delay(500, token).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { break; }
-                    continue;
-                }
+                if (_isControllerConnected)
+                    ProcessFrame(ref lastDiscovery);
+            }
+            catch (Exception ex)
+            {
+                Disconnect();
+                _lastError = ex.Message;
+            }
+            finally
+            {
+                _controllerGate.Release();
             }
 
-            // Phase 2: Connected — ~250 Hz polling loop (4 ms)
-            long lastDiscoveryTicks = Environment.TickCount64;
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(4));
-            while (!token.IsCancellationRequested && _input.IsOpen && _input.IsConnected)
-            {
-                // Continuous discovery every 750ms while virtual output is DISABLED (spec §6)
-                if (!_isOutputEnabled)
-                {
-                    long now = Environment.TickCount64;
-                    if (now - lastDiscoveryTicks >= 750)
-                    {
-                        lastDiscoveryTicks = now;
-                        _input.EnumerateControllers();
-                    }
-                }
+            var interval = _isControllerConnected ? pollInterval : reconnectInterval;
+            if (timer.Period != interval)
+                timer.Period = interval;
+            if (!await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                break;
+        }
+    }
 
-                bool readSuccess = false;
-                ControllerState raw = default;
+    private void ProcessFrame(ref long lastDiscovery)
+    {
+        long now = Environment.TickCount64;
+        if (!_isOutputEnabled && now - lastDiscovery >= 750)
+        {
+            lastDiscovery = now;
+            _input.EnumerateControllers();
+        }
 
-                try   { readSuccess = _input.TryRead(out raw); }
-                catch (Exception ex) { _lastError = ex.Message; readSuccess = false; }
+        if (!_input.IsConnected || !_input.TryRead(out var raw))
+        {
+            Disconnect();
+            return;
+        }
 
-                if (!readSuccess)
-                {
-                    TeardownOnDisconnect();
-                    break;
-                }
+        var settings = CurrentSettings;
+        var calibration = _calibration.Update(raw, settings, Environment.TickCount64);
+        var processed = DeadzoneProcessor.Apply(raw, settings, calibration);
 
-                DeadzoneSettings settings = Volatile.Read(ref _deadzoneSettings);
-                ControllerState processed = DeadzoneProcessor.Apply(raw, settings);
-                var snapshot = new FrameSnapshot(raw, processed);
-                Volatile.Write(ref _latestFrame, snapshot);
+        // Keep submitting to the virtual device at the polling rate. An unchanged
+        // preview needs no new immutable snapshot while the controller rests.
+        var previous = LatestFrame;
+        if (previous == null || previous.Raw != raw || previous.Processed != processed ||
+            previous.Calibration != calibration)
+            Volatile.Write(ref _latestFrame, new FrameSnapshot(raw, processed, calibration));
 
-                if (_isOutputEnabled)
-                {
-                    try
-                    {
-                        _output.Submit(processed);
-                    }
-                    catch (Exception ex)
-                    {
-                        _lastError = $"Virtual controller output failed: {ex.Message}";
-                        _outputLifecycleGate.Wait();
-                        try   { _isOutputEnabled = false; _output.Stop(); }
-                        catch { /* swallow */ }
-                        finally { _outputLifecycleGate.Release(); }
-                    }
-                }
-
-                try
-                {
-                    if (!await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
-                        break;
-                }
-                catch (OperationCanceledException) { break; }
-            }
+        if (!_isOutputEnabled) return;
+        try
+        {
+            _output.Submit(processed);
+        }
+        catch (Exception ex)
+        {
+            _isOutputEnabled = false;
+            StopOutput();
+            _lastError = $"Virtual controller output failed: {ex.Message}";
         }
     }
 }

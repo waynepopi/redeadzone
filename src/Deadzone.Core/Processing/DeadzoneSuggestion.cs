@@ -9,7 +9,7 @@ public static class DeadzoneSuggestion
     /// <summary>
     /// Calculates a suggested radial deadzone from a collection of raw stick samples.
     /// Uses maximum observed radial drift + 1 percentage point safety margin,
-    /// rounded upward to the nearest 1% step and clamped to [0.00, 0.30].
+    /// rounded upward to the nearest 1% step and clamped to [0.00, 1.00].
     /// </summary>
     public static float Calculate(IEnumerable<StickVector> samples)
     {
@@ -41,7 +41,8 @@ public static class DeadzoneSuggestion
     /// </summary>
     public static float Calculate(float maxRadius)
     {
-        float suggested = MathF.Ceiling((maxRadius + 0.01f) * 100f) / 100f;
+        // Round away float noise at whole percentages before adding the margin.
+        float suggested = (MathF.Ceiling(MathF.Round(maxRadius * 100f, 4)) + 1f) / 100f;
         return Math.Clamp(suggested, 0f, 1.00f);
     }
 }

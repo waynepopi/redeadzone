@@ -1,0 +1,25 @@
+:root {
+  --dz-ink: #0D1118;
+  --dz-panel: #161D28;
+  --dz-ice: #F2F6FD;
+  --dz-slate: #ABBBCE;
+  --dz-mint: #66E6C2;
+  --dz-deep-teal: #006D59;
+  --dz-amber: #FFBB74;
+  --dz-periwinkle: #9AAFFF;
+
+  --dz-background: var(--dz-ink);
+  --dz-surface: var(--dz-panel);
+  --dz-primary-text: var(--dz-ice);
+  --dz-muted-text: var(--dz-slate);
+  --dz-logo-on-dark: var(--dz-mint);
+  --dz-logo-on-light: var(--dz-deep-teal);
+  --dz-raw-input: var(--dz-amber);
+  --dz-corrected-output: var(--dz-mint);
+  --dz-inner-zone: var(--dz-mint);
+  --dz-outer-zone: var(--dz-periwinkle);
+
+  --dz-display: Inter, "Segoe UI", sans-serif;
+  --dz-interface: "Segoe UI Variable", "Segoe UI", sans-serif;
+  --dz-readout: "Cascadia Mono", Consolas, monospace;
+}

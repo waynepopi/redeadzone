@@ -1,87 +1,44 @@
 using System.Windows;
+using Deadzone.App.Services;
+using Deadzone.App.Settings;
 
 namespace Deadzone.App;
 
 public partial class SettingsWindow : Window
 {
-    private readonly Settings.SettingsService _settingsService;
-    private Settings.AppSettings _settings;
+    private readonly SettingsService _service;
+    private readonly AppSettings _settings;
 
-    public SettingsWindow(Settings.SettingsService settingsService, Settings.AppSettings settings)
+    public SettingsWindow(SettingsService service, AppSettings settings)
     {
         InitializeComponent();
-        _settingsService = settingsService;
+        _service = service;
         _settings = settings;
-
-        // Initialise checkboxes from loaded settings (suppress event handlers via IsLoaded)
-        StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
-        StartMinimizedCheckBox.IsChecked    = settings.StartMinimizedToTray;
-        MinimizeToTrayCheckBox.IsChecked    = settings.MinimizeToTray;
-
-        // Refresh actual task-scheduler state so the checkbox reflects reality
-        bool taskExists = Services.StartupTaskService.IsStartupTaskEnabled();
-        StartWithWindowsCheckBox.IsChecked = taskExists;
-        _settings.StartWithWindows = taskExists;
+        _settings.StartWithWindows = StartupTaskService.IsStartupTaskEnabled();
+        StartWithWindowsCheckBox.IsChecked = _settings.StartWithWindows;
+        StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
+        MinimizeToTrayCheckBox.IsChecked = settings.MinimizeToTray;
     }
 
-    private void StartWithWindowsCheckBox_Checked(object sender, RoutedEventArgs e)
+    private void Startup_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
-        if (Services.StartupTaskService.SetStartupTask(true, out string? err))
+        bool enabled = StartWithWindowsCheckBox.IsChecked == true;
+        if (!StartupTaskService.SetStartupTask(enabled, out string? error))
         {
-            _settings.StartWithWindows = true;
-            _settingsService.RequestSave(_settings);
+            // Restoring the toggle must not dispatch another Task Scheduler request.
+            StartWithWindowsCheckBox.IsChecked = _settings.StartWithWindows;
+            MessageBox.Show(this, error ?? "Windows could not change the startup task.",
+                            "Startup setting unchanged", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
-        else
-        {
-            // Revert checkbox if it failed
-            StartWithWindowsCheckBox.IsChecked = false;
-            System.Windows.MessageBox.Show(
-                $"Could not create startup task:\n{err}",
-                "Startup Task Failed",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
+        _settings.StartWithWindows = enabled;
+        _service.RequestSave(_settings);
     }
 
-    private void StartWithWindowsCheckBox_Unchecked(object sender, RoutedEventArgs e)
+    private void Tray_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
-        Services.StartupTaskService.SetStartupTask(false, out _);
-        _settings.StartWithWindows = false;
-        _settingsService.RequestSave(_settings);
-    }
-
-    private void StartMinimizedCheckBox_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _settings.StartMinimizedToTray = true;
-        _settingsService.RequestSave(_settings);
-    }
-
-    private void StartMinimizedCheckBox_Unchecked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _settings.StartMinimizedToTray = false;
-        _settingsService.RequestSave(_settings);
-    }
-
-    private void MinimizeToTrayCheckBox_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _settings.MinimizeToTray = true;
-        _settingsService.RequestSave(_settings);
-    }
-
-    private void MinimizeToTrayCheckBox_Unchecked(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _settings.MinimizeToTray = false;
-        _settingsService.RequestSave(_settings);
-    }
-
-    private void CloseButton_Click(object sender, RoutedEventArgs e)
-    {
-        Close();
+        _settings.StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true;
+        _settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
+        _service.RequestSave(_settings);
     }
 }

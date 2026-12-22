@@ -1,63 +1,62 @@
-# Third-Party Notices
+# Third-party notices
 
-Deadzone makes use of the following third-party libraries and components.
-These notices are provided as required by the respective licenses.
+Deadzone is distributed under the MIT license in [LICENSE](LICENSE).
+Keep this file, the accompanying license files and the `licenses` directory
+with the application. The ZIP and the installed app use the same files.
 
----
+## Controller input and output
 
-## HIDMaestro
+| Component | Use | License and attribution |
+| --- | --- | --- |
+| [ppy.SDL3-CS 2026.722.0](https://www.nuget.org/packages/ppy.SDL3-CS/2026.722.0) | Managed SDL bindings, `SDL3-CS.dll` | [Upstream MIT license](https://github.com/ppy/SDL3-CS/blob/7f836c9f21dad8ee68e70432e5b7d38ceae47eaa/LICENCE) and [local copy](licenses/MIT-components.txt) |
+| [Simple DirectMedia Layer](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt) | Native `SDL3.dll` from the Windows x64 assets of the same package, file version 3.5.0.0 | [zlib license](licenses/LICENSE-SDL3.txt), copyright 1997–2026 Sam Lantinga |
+| [HIDMaestro 2.0.3](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.0.3) | Virtual controller output through `HIDMaestro.Core.dll` | [MIT license](https://github.com/hifihedgehog/HIDMaestro/blob/v2.0.3/LICENSE) in `LICENSE-HIDMaestro.txt` alongside the app, from the source tree's `lib/HIDMaestro/2.0.3/LICENSE` |
 
-**Project:** [hifihedgehog/HIDMaestro](https://github.com/hifihedgehog/HIDMaestro)  
-**Version:** 2.0.3  
-**License:** MIT  
-**Official source:** https://github.com/hifihedgehog/HIDMaestro
+The vendored HIDMaestro DLL has SHA-256
+`3DF800C35DE6724508F02A56BC4243A0B4DA6D13355BDE20881DCCB56C932218`.
+It also contains material from [usbip-win2 0.9.8.1](https://github.com/vadimgrn/usbip-win2)
+(BSD 2-Clause) and [DsHidMini](https://github.com/nefarius/DsHidMini)
+(BSD 3-Clause). The [included notices](licenses/HIDMaestro-THIRD-PARTY-NOTICES.txt)
+come directly from the DLL's [embedded resource](https://github.com/hifihedgehog/HIDMaestro/blob/v2.0.3/sdk/HIDMaestro.Core/THIRD-PARTY-NOTICES.txt).
 
-Deadzone distributes `HIDMaestro.Core.dll` from the official HIDMaestro v2.0.3 release.
-The vendored binary is located at `lib/HIDMaestro/2.0.3/HIDMaestro.Core.dll`.
+## Windows and .NET
 
-**SHA-256 (HIDMaestro.Core.dll):**
-```
-3DF800C35DE6724508F02A56BC4243A0B4DA6D13355BDE20881DCCB56C932218
-```
+Self-contained releases include the .NET 10 runtime and Windows Desktop runtime
+for WPF. The publish process copies their MIT licenses and third-party notices
+from the selected runtime packs into `licenses/LICENSE-DotNet.txt`,
+`licenses/LICENSE-WindowsDesktop.txt` and `licenses/DotNet-THIRD-PARTY-NOTICES.txt`.
+See `Deadzone.runtimeconfig.json` for the runtime versions in a given release.
 
-A copy of the upstream HIDMaestro license is included at `lib/HIDMaestro/2.0.3/LICENSE` and shipped alongside `HIDMaestro.Core.dll` in both the release ZIP and installer.
+The [Windows SDK targeting pack](https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref)
+provides `Microsoft.Windows.SDK.NET.dll` and `WinRT.Runtime.dll`. Microsoft
+Corporation retains its rights under the [Windows SDK terms](https://aka.ms/WinSDKLicenseURL).
+The [C#/WinRT MIT notice](https://github.com/microsoft/CsWinRT/blob/master/LICENSE)
+is also included in [MIT-components.txt](licenses/MIT-components.txt).
 
-HIDMaestro is not affiliated with or endorsed by Deadzone.
+## Visual identity
 
----
+The Deadzone symbol, wordmark, Windows icon and repository banner are
+project artwork. The logo uses vector outlines. The Windows UI uses installed
+system fonts and the tray reads the window icon through User32. The banner
+uses [Inter](https://rsms.me/inter/) as rendered lettering. Inter is available
+under the [SIL Open Font License 1.1](https://github.com/rsms/inter/blob/master/LICENSE.txt).
+The app distributes no font files and the brand update adds no runtime library.
 
-## ppy.SDL3-CS
+## Optional installer components
 
-**Project:** [ppy/SDL3-CS](https://github.com/ppy/SDL3-CS)  
-**Version:** 2026.722.0  
-**License:** MIT  
-**Official source:** https://github.com/ppy/SDL3-CS
+The setup program bundles the unmodified [HidHide 1.5.230 x64 installer](https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0)
+as an optional driver for preventing duplicate input. Installation is opt-in.
+The standalone ZIP omits this installer. See the [HidHide license](https://github.com/nefarius/HidHide/blob/v1.5.230.0/LICENSE)
+and [local MIT notice](licenses/MIT-components.txt).
 
-ppy.SDL3-CS provides managed C# bindings for SDL3.
-It is referenced as a NuGet package and is not modified by Deadzone.
+[Inno Setup 7](https://jrsoftware.org/isinfo.php) builds the Windows installer.
+The [Inno Setup license](https://jrsoftware.org/files/is/license.txt) covers its
+installer engine, copyright 1997–2026 Jordan Russell, portions copyright 2000–2026
+Martijn Laan.
 
-ppy.SDL3-CS is not affiliated with or endorsed by Deadzone.
+## Test tools
 
----
-
-## SDL3 (Simple DirectMedia Layer)
-
-**Project:** [libsdl-org/SDL](https://github.com/libsdl-org/SDL)  
-**License:** zlib License  
-**Official project:** https://github.com/libsdl-org/SDL
-
-SDL3 is the underlying native library used for physical game controller input.
-The SDL3 native binaries are distributed as part of the ppy.SDL3-CS NuGet package.
-
-The zlib License permits use, modification, and redistribution of SDL3 in
-binary and source form provided the following conditions are met:
-1. The origin of this software must not be misrepresented.
-2. Altered source versions must be plainly marked as such.
-3. This notice may not be removed or altered from any source distribution.
-
-SDL3 is not affiliated with or endorsed by Deadzone.
-
----
-
-These third-party projects retain their respective copyrights and licenses.
-Deadzone does not claim ownership of any third-party library included herein.
+The test project uses [Microsoft.NET.Test.Sdk 17.14.1](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.14.1)
+(MIT), [xUnit 2.9.3](https://www.nuget.org/packages/xunit/2.9.3)
+and [xunit.runner.visualstudio 2.8.2](https://www.nuget.org/packages/xunit.runner.visualstudio/2.8.2)
+(Apache-2.0). They are excluded from application releases.

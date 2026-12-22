@@ -29,58 +29,12 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $tag = '${{ github.ref_name }}'
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a vMAJOR.MINOR.PATCH release tag.' }
           $ver = $tag -replace '^v', ''
           echo "VERSION=$ver" >> $env:GITHUB_OUTPUT
           echo "TAG=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "Building release for version: $ver (tag: $tag)"
-
-      - name: Restore
-        run: dotnet restore Deadzone.sln
-
-      - name: Build (Release)
-        run: dotnet build Deadzone.sln -c Release --no-restore
-
-      - name: Test
-        run: dotnet test Deadzone.sln -c Release --no-build
-
-      - name: Publish self-contained win-x64
-        shell: pwsh
-        run: |
-          $ver = '${{ steps.version.outputs.VERSION }}'
-          dotnet publish src/Deadzone.App/Deadzone.App.csproj `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=false `
-            -p:PublishTrimmed=false `
-            -p:Version=$ver `
-            -p:AssemblyVersion="$ver.0" `
-            -p:FileVersion="$ver.0" `
-            -o artifacts/publish/win-x64
-
-      - name: Verify critical publish outputs
-        shell: pwsh
-        run: |
-          $required = @('Deadzone.exe', 'HIDMaestro.Core.dll', 'SDL3.dll', 'LICENSE')
-          foreach ($f in $required) {
-            $fp = "artifacts/publish/win-x64/$f"
-            if (-not (Test-Path $fp)) {
-              Write-Error "Required file missing from publish: $f"
-              exit 1
-            }
-            Write-Host "OK: $f"
-          }
-
-      - name: Create ZIP
-        shell: pwsh
-        run: |
-          $ver = '${{ steps.version.outputs.VERSION }}'
-          New-Item -ItemType Directory -Path artifacts/release -Force | Out-Null
-          $zip = "artifacts/release/Deadzone-v$ver-win-x64.zip"
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::CreateFromDirectory('artifacts/publish/win-x64', $zip)
-          Write-Host "Created: $zip ($([math]::Round((Get-Item $zip).Length/1MB,2)) MB)"
 
       - name: Download Inno Setup 7
         shell: pwsh
@@ -107,63 +61,13 @@ jobs:
         shell: pwsh
         run: |
           Write-Host "Installing Inno Setup 7 silently..."
-          Start-Process -FilePath '.\innosetup-7.1.0-x64.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
-          $candidates = @(
-            'C:\Program Files\Inno Setup 7\ISCC.exe',
-            'C:\Program Files (x86)\Inno Setup 7\ISCC.exe'
-          )
-          $found = $null
-          foreach ($c in $candidates) {
-            if (Test-Path $c) { $found = $c; break }
-          }
-          if (-not $found) {
-            Write-Error "Inno Setup 7 installation failed — ISCC.exe not found in expected locations."
-            exit 1
-          }
-          Write-Host "Inno Setup 7 installed at: $found"
-          echo "ISCC_PATH=$found" >> $env:GITHUB_ENV
+          Start-Process -FilePath '.\innosetup-7.1.0-x64.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -WindowStyle Hidden
 
-      - name: Download HidHide installer for bundling
+      - name: Build, test and package with license checks
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path redist -Force | Out-Null
-          $url = 'https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe'
-          $out = 'redist/HidHide_1.5.230_x64.exe'
-          $expectedHash = 'F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6'
-          Write-Host "Downloading HidHide installer from: $url"
-          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
-          $actualHash = (Get-FileHash $out -Algorithm SHA256).Hash
-          if ($actualHash.ToUpper() -ne $expectedHash.ToUpper()) {
-            Write-Error "HidHide installer SHA-256 hash mismatch!"
-            exit 1
-          }
-          Write-Host "HidHide installer verified successfully ($actualHash)."
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $ver = '${{ steps.version.outputs.VERSION }}'
-          & "$env:ISCC_PATH" "/DMyAppVersion=$ver" installer/Deadzone.iss
-          if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed." }
-
-      - name: Compute SHA-256 hashes
-        shell: pwsh
-        run: |
-          $ver = '${{ steps.version.outputs.VERSION }}'
-          $releaseDir = 'artifacts/release'
-          $files = @(
-            "Deadzone-v$ver-win-x64.zip",
-            "Deadzone-v$ver-Setup.exe"
-          )
-          $lines = @()
-          foreach ($f in $files) {
-            $fp = Join-Path $releaseDir $f
-            if (-not (Test-Path $fp)) { Write-Error "Release file missing: $f" }
-            $hash = (Get-FileHash $fp -Algorithm SHA256).Hash
-            $lines += "$hash  $f"
-            Write-Host "$hash  $f"
-          }
-          $lines | Set-Content -Path "$releaseDir/SHA256SUMS.txt" -Encoding UTF8
+        env:
+          APP_VERSION: ${{ steps.version.outputs.VERSION }}
+        run: ./scripts/package.ps1 -Version $env:APP_VERSION
 
       - name: Create GitHub Release
         shell: pwsh
@@ -177,7 +81,7 @@ jobs:
           $notes = @"
           ## Deadzone $tag
 
-          Controller radial deadzone utility for Windows.
+          Set inner and outer dead zones independently and calibrate drift while the controller is idle.
 
           ### Requirements
           - Windows 10 or Windows 11 (64-bit, x64)
@@ -189,7 +93,7 @@ jobs:
 
           ### Important notes
           - Deadzone requires administrator privileges to create the virtual controller.
-          - Physical controller hiding (HidHide) is optional and must be configured manually. It is **not** installed automatically.
+          - HidHide is an optional driver in the installer. Configure controller hiding manually after installation.
           - This release is **not code-signed**. Windows SmartScreen may warn about the installer. Verify the SHA-256 hash against ``SHA256SUMS.txt``.
 
           ### Checksums

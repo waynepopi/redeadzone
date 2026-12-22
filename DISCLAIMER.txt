@@ -62,9 +62,10 @@ your system.
 4. THIRD-PARTY COMPONENTS & TRADEMARK NOTICES
 --------------------------------------------------------------------------------
 
-a) HidHide is an independent open-source driver developed and copyrighted by
-   Benjamin Höglinger-Stelzer (Nefarius Software Solutions e.U.), licensed under
-   the GNU General Public License v3.0 (GPLv3).
+a) The optional HidHide 1.5.230 driver is licensed under the MIT License.
+   Copyright (c) 2020 Eric Korff de Gidts and (c) 2021-2023 Benjamin
+   Höglinger-Stelzer. See THIRD_PARTY_NOTICES.md and the accompanying
+   license files for this and other third-party components.
 b) Deadzone is an independent open-source project and is NOT affiliated with,
    endorsed by, sponsored by, or associated with Microsoft Corporation, Xbox,
    Sony Interactive Entertainment, Nintendo Co., Ltd., or Nefarius Software

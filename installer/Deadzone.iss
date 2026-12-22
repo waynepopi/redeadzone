@@ -3,7 +3,9 @@
 ; Requires Inno Setup 7.x (https://jrsoftware.org/isinfo.php)
 
 #define MyAppName "Deadzone"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.1.0"
+#endif
 #define MyAppPublisher "Deadzone contributors"
 #define MyAppExeName "Deadzone.exe"
 #define MyPublishDir "..\artifacts\publish\win-x64"
@@ -32,7 +34,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 MinVersion=10.0.17763
 
-; No code-signing in v0.1.0 — can be added later via SignTool
+; No code-signing configured
 ; SignTool=
 
 [Languages]
@@ -40,7 +42,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
-Name: "installhidhide"; Description: "Install HidHide driver (recommended to prevent double-controller input in games)"; GroupDescription: "Recommended components:"; Check: not IsHidHideInstalled
+Name: "installhidhide"; Description: "Install HidHide 1.5.230 to help prevent duplicate input in games"; GroupDescription: "Optional driver:"; Flags: unchecked; Check: not IsHidHideInstalled
 Name: "launchapp"; Description: "&Launch Deadzone after installation"; GroupDescription: "After installation:"; Flags: unchecked
 
 [Files]
@@ -48,7 +50,7 @@ Name: "launchapp"; Description: "&Launch Deadzone after installation"; GroupDesc
 Source: "{#MyPublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Bundled official signed HidHide installer (extracted to temp, deleted after install)
-Source: "..\redist\HidHide_1.5.230_x64.exe"; DestDir: "{tmp}"; Flags: ignoreversion deleteafterinstall; Check: not IsHidHideInstalled
+Source: "..\redist\HidHide_1.5.230_x64.exe"; DestDir: "{tmp}"; Tasks: installhidhide; Flags: ignoreversion deleteafterinstall; Check: not IsHidHideInstalled
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -67,8 +69,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: no
 Filename: "schtasks.exe"; Parameters: "/Delete /TN ""Deadzone"" /F"; Flags: runhidden; RunOnceId: "RemoveDeadzoneTask"
 
 [UninstallDelete]
-; Remove the application directory (program files only — NOT %LOCALAPPDATA%\Deadzone)
-Type: filesandordirs; Name: "{app}"
+; Inno removes installed files. Keep anything else the user put in this directory.
+Type: dirifempty; Name: "{app}"
 
 [Code]
 function InitializeSetup(): Boolean;

@@ -2,6 +2,26 @@
 
 All notable changes to Deadzone will be documented in this file.
 
+## [2.1.0]
+
+### Stick response
+- Both sticks now have a radial outer zone. A 10% outer zone reaches full response at 90% travel.
+- Each stick can adjust its inner zone at rest. The shared wait defaults to eight seconds and the automatic limit defaults to 15%. Manual settings act as minimums.
+- Existing profiles keep their previous response. Automatic learning is off by default and learned corrections expire when the session or settings change.
+
+### Interface and performance
+- A new Deadzone symbol and custom wordmark connect the app header, Windows icon, system tray and repository banner.
+- Reworked the window around controller selection, output status, live input and output indicators, independent adjustments and one-click resets.
+- Added an interactive offline preview with mouse and keyboard support.
+- Drift tests now use elapsed time, support cancellation and present a separate action to apply the result.
+- Cached drawing resources and unchanged frames reduce work while idle. The UI skips rendering when hidden.
+- Switching or unplugging a controller stops output and resets the idle timer. The last selected profile is restored on reconnect.
+- HIDMaestro initialization now waits until the user starts output. Input monitoring still works if output setup fails.
+
+### Packaging
+- Added a ZIP-only packaging option, checks for runtime license files and expanded third-party notices. No new runtime libraries.
+- The installer makes the optional HidHide driver opt-in.
+
 ## [0.1.0] - 2026-09-22
 
 ### Initial open-source release

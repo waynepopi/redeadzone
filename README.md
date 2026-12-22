@@ -1,244 +1,107 @@
-# Deadzone
+![Deadzone. From center to full tilt.](assets/brand/banner.png)
 
-Deadzone is an open-source Windows utility for applying independent radial inner deadzones to physical game controllers before forwarding processed input to a virtual Xbox Series X|S controller.
+# Deadzone 2.1
 
-It reads from a physical controller via SDL3, applies configurable per-stick deadzones, and outputs clean corrected input to a virtual Xbox controller via HIDMaestro — so games see only the processed result.
+Deadzone adjusts the response of a physical controller on Windows. You can tune each stick, compare raw and corrected movement, and send the result to a virtual Xbox Series X|S controller. The app reads input with SDL3 and creates virtual output with HIDMaestro.
 
-> **Deadzone is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Microsoft or Xbox.**
+## What's new in 2.1
 
----
+- **Tune both ends of each stick.** Set an inner zone to filter small movements and an outer zone to reach full response early. A 10% outer setting gives full output at 90% travel.
+- **Adapt to changing drift.** Enable auto-adjust on either stick. After eight quiet seconds by default, it learns at rest and pauses during play. The minimum, wait time and automatic limit are adjustable.
+- **Try it without a controller.** Drag either stick in the redesigned preview. Compare the raw ring with the output dot, watch the live percentages and reset each stick independently.
+- **Measure drift on demand.** Run a three-second test, cancel it, or apply the suggested inner zone when it finishes.
+- **Keep existing profiles.** Manual values carry forward. Auto-adjust starts off and outer zones start at zero. Reconnecting restores the last selected profile when the device can be identified.
+- **Start virtual output when needed.** Driver setup waits until you select **Start output**. Preview still works if output setup fails. The app reuses unchanged frames and skips rendering while hidden.
 
-## Features
+**Controller support in 2.1.0** is limited to one active physical controller at a time. Two identical pads may be difficult to distinguish after reconnection. Check which stick moves in the preview before starting output.
 
-- **Radial deadzone correction** — independent left and right stick deadzones (0 %–30 %)
-- **Per-controller settings** — each controller remembers its own deadzone values
-- **Preferred controller** — reconnects to the last used controller; never silently substitutes another
-- **Drift Analyzer** — 3-second sampling with live dot visualizer; calculates a safe suggested deadzone
-- **Live visualization** — raw and processed stick positions overlaid on the circular visualizer
-- **Real-time numeric readout** — X/Y values for both raw and processed output
-- **HIDMaestro virtual controller** — virtual Xbox Series X|S controller output via HIDMaestro
-- **Enable / Disable** — start and stop virtual output at any time without restarting
-- **System tray** — optional minimize to tray; double-click to restore; right-click for menu
-- **Start with Windows** — optional elevated logon task via Task Scheduler
-- **Persistent settings** — saved to `%LOCALAPPDATA%\Deadzone\settings.json`
+![Deadzone 2.1 showing live input, independent inner and outer controls, and idle calibration in preview mode](assets/brand/preview.png)
 
----
+## Download for Windows x64
 
-## Requirements
+[Setup wizard](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/Deadzone-v2.1.0-Setup.exe) · [Standalone ZIP](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/Deadzone-v2.1.0-win-x64.zip) · [SHA-256 checksums](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/SHA256SUMS.txt) · [Release notes](https://github.com/waynepopi/redeadzone/releases/tag/v2.1.0)
 
-- Windows 10 or Windows 11 (64-bit)
-- x64 processor
-- Administrator privileges (required for virtual controller output)
-- A physical game controller supported by SDL3
+Both builds include the .NET runtime. The setup wizard also offers HidHide as an optional driver. Before upgrading, close any running copy of Deadzone.
 
-> The official installer is self-contained. You do **not** need to separately install the .NET 10 Desktop Runtime.
+## Quick start
 
----
+1. Run the installer, or extract the entire ZIP to a folder and run **Deadzone.exe**. Windows requests administrator access at launch.
+2. Connect a gamepad and choose it from the list. Use the refresh button if it does not appear. With no controller connected, drag inside either circle to try the response. The arrow keys move a focused preview by one percentage point. Double-click or press Home to center it. Preview edits are temporary.
+3. Compare the amber **Raw input** ring with the green **Output** dot. Tune each stick independently. Settings save automatically for the connected controller.
+4. Select **Start output** to initialize the HIDMaestro driver and create the virtual controller. Select **Stop output** to turn it off. Switching controllers or disconnecting also stops output. Reconnecting does not automatically enable it.
 
-## Installation
+The app is designed for Windows 10 and 11 on x64. The build is unsigned. The ZIP does not contain the optional HidHide installer. Keep the supporting files and license notices alongside the executable.
 
-### Installer (recommended)
+## Tune a stick
 
-1. Download `Deadzone-v0.1.0-Setup.exe` from the [Releases](../../releases) page.
-2. Run the installer — UAC will prompt for administrator approval.
-3. Deadzone is installed to `C:\Program Files\Deadzone`.
-4. A Start Menu shortcut is created automatically.
-5. An optional desktop shortcut can be created during setup.
+| Control | What changes | Initial value |
+| --- | --- | --- |
+| Inner zone | Input inside the center circle gives zero output. This is also the minimum for auto-adjust. | 8% |
+| Outer zone | The shaded outer band gives full output in the direction of the stick. | 0% |
+| Auto-adjust inner | Adjust the inner zone of this stick during inactivity. | Off |
+| Wait | Whole-controller rest time before calibration, from 5 to 10 seconds. | 8 seconds |
+| Auto limit | Maximum automatic correction, from 1% to 30%, shared by both sticks. | 15% |
 
-> **Note:** Windows SmartScreen or your browser may warn about an unsigned application because Deadzone v0.1.0 is not yet code-signed with an Authenticode certificate. This is expected for the initial release. You can verify the SHA-256 hash of the installer against `SHA256SUMS.txt` on the releases page.
+For example, with 8% inner and 10% outer, the first 8% of travel gives zero output. At 49% travel you get half output. From 90% to the edge you get full output. The app scales the distance between those thresholds linearly and preserves direction. The circles show the thresholds. Exact axis values appear beside them, even when a diagonal extends past the circle.
 
-### ZIP build (standalone)
+Increasing the inner slider can reduce the outer zone to leave at least one percentage point of active travel. A 100% inner zone disables the stick. An outer setting of 0% preserves the previous version’s diagonal behavior. **Reset** restores just that stick to 8% inner, 0% outer and manual control.
 
-1. Download `Deadzone-v0.1.0-win-x64.zip` from the [Releases](../../releases) page.
-2. Extract to a folder of your choice.
-3. Run `Deadzone.App.exe` as Administrator.
+### Inconsistent drift
 
-> The ZIP build stores settings in `%LOCALAPPDATA%\Deadzone` and is not a fully portable installation.
+Turn on **Auto-adjust inner** for the affected stick. Choose a manual minimum below the automatic limit. If the minimum is 8%, calibration can grow the zone above 8% and bring it back to 8%. For a stick whose drift varies between 3% and 7%, try a lower minimum so it can regain sensitivity as drift subsides.
 
----
+Leave both sticks near center and release the buttons, triggers and D-pad. The countdown shows when calibration will begin. The app uses stable raw readings and ignores one isolated high sample per measurement window. It adds a one-point margin, rounds up to a whole percentage and respects the available travel. **Active inner** shows the actual correction.
 
-## Using Deadzone
+After the initial wait, calibration checks once a second while idle. The correction rises to cover sustained drift and falls by at most one percentage point per check. Movement pauses learning and keeps the last correction. Profile edits, switching devices and reconnecting restart calibration from the manual values. Learned values stay in memory.
 
-### Controller selection
+The idle check allows two percentage points of movement from each starting position and up to 2% trigger noise. Both sticks must remain within 15% of center, or the chosen auto limit if higher. Large changes restart the wait. A steady, very light hold can resemble drift. Use a conservative limit or turn off automatic adjustment if you often hold small aim inputs.
 
-Use the **Controller** dropdown to select a physical controller from the list of connected SDL gamepads. Click **REFRESH** to re-enumerate connected devices if a controller was plugged in after Deadzone started.
+### One-time measurement
 
-Deadzone remembers your last used controller and reconnects automatically when it is detected again.
+Select **Test drift**, leave that stick untouched for three seconds and inspect the peak reading. The suggested inner zone is the peak rounded up plus one percentage point. Apply it with **Set inner** or leave the slider unchanged. A movement to the edge prompts another test. The measured value only becomes a new minimum when you apply it.
 
-### Deadzone adjustment
+## Controller selection and settings
 
-Use the **Left Stick** and **Right Stick** sliders to set the radial deadzone for each axis independently. The range is 0 %–30 %. Changes take effect immediately and are persisted per controller.
+Choose your preferred controller in the list. If you switch controllers, check the new profile and start output again when ready.
 
-### Drift analysis
+Use **Settings** to start at sign-in through Windows Task Scheduler, start in the tray, or minimize to the tray. Double-click the tray icon to restore the window. Closing the window exits the application.
 
-1. Connect your controller and leave the stick completely centred.
-2. Click **ANALYZE DRIFT** on the Left or Right stick card.
-3. Hold the stick still for 3 seconds while samples are collected.
-4. The suggested deadzone is displayed. Click **APPLY** to use it.
-
-The suggestion formula: `clamp(ceil((maxDrift + 0.01) × 100) / 100, 0.00, 0.30)`
-
-### Enable / Disable
-
-Click **ENABLE** to start virtual controller output. The virtual Xbox controller becomes visible to games.  
-Click **DISABLE** to stop virtual output without closing Deadzone.
-
-Virtual output is **off by default**. You must explicitly press ENABLE.
-
----
-
-## Preventing double input with HidHide
-
-Without HidHide, games receive input from *both* the physical controller *and* the virtual controller, causing every button press and stick movement to register twice.
-
-HidHide is a kernel-level device-hiding driver that lets you hide the physical controller from all applications except Deadzone.
-
-**The Deadzone installer (`Deadzone-v0.1.0-Setup.exe`) bundles the official signed HidHide installer and automatically configures the application whitelist for you.**
-
-If you used the portable ZIP, or wish to configure HidHide manually:
-
-### Step 1 — Install HidHide
-
-If not already installed via the setup wizard, download from the official repository:
-
-> **https://github.com/nefarius/HidHide/releases**
-
-Run the installer. A system restart may be required.
-
-### Step 2 — Whitelist Deadzone
-
-*(Automatically configured if you used the Deadzone installer)*
-
-1. Open **HidHide Configuration Client** from the Start menu.
-2. Go to the **Applications** tab.
-3. Click **+** and browse to `Deadzone.exe` in your installation folder.
-4. Confirm Deadzone appears in the whitelist.
-
-### Step 3 — Hide the physical controller
-
-1. Go to the **Devices** tab.
-2. Find your physical controller.
-3. Check the checkbox to enable hiding for that device.
-
-### Step 4 — Enable the cloak
-
-On the **Devices** tab, ensure the **Enable device hiding** toggle is **ON**.
-
-### Verify
-
-- Deadzone should still detect your controller.
-- Open `joy.cpl` — the physical controller should no longer appear.
-- Press **ENABLE** in Deadzone — the virtual controller should appear.
-
-### Troubleshooting HidHide
-
-| Problem | Solution |
-|---|---|
-| Deadzone no longer sees the controller | Ensure `Deadzone.exe` is whitelisted in the Applications tab |
-| Game still sees both controllers | Confirm device hiding is enabled (cloak toggle is ON) |
-| Virtual controller not appearing in game | Press ENABLE in Deadzone; verify HIDMaestro initialised successfully |
-| HidHide not installed | Re-run the installer or install HidHide from official GitHub |
-
----
-
-## Start with Windows
-
-In **Settings** (⚙ button), enable **Start with Windows**. Deadzone creates an elevated Windows Task Scheduler logon task named `Deadzone`.
-
-Enable **Start Minimized to Tray** alongside this option to launch silently on logon.
-
-To remove the startup task, open Settings and disable **Start with Windows**, or uninstall Deadzone.
-
----
-
-## Building from source
-
-**Prerequisites:**
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- Windows 10 or 11 x64
-
-```powershell
-git clone https://github.com/<your-username>/Deadzone.git
-cd Deadzone
-dotnet restore
-dotnet build Deadzone.sln -c Release
-dotnet test Deadzone.sln -c Release
-dotnet run --project src/Deadzone.App/Deadzone.App.csproj -c Release
-```
-
----
-
-## Creating an installer
-
-**Prerequisites:**
-- [Inno Setup 7](https://jrsoftware.org/isinfo.php) installed at `C:\Program Files\Inno Setup 7`
-
-```powershell
-.\scripts\package.ps1 -Version 0.1.0
-```
-
-This produces:
-```
-artifacts/release/
-├── Deadzone-v0.1.0-Setup.exe
-├── Deadzone-v0.1.0-win-x64.zip
-└── SHA256SUMS.txt
-```
-
----
+Profiles and preferences are stored in `%LOCALAPPDATA%\Deadzone\settings.json`. Older profiles retain their manual values with outer adjustment at zero and auto-adjust off. The application does not require an account or transmit controller readings.
 
 ## Troubleshooting
 
-| Problem | Solution |
-|---|---|
-| UAC prompt does not appear | Deadzone requires administrator rights — right-click the EXE and choose **Run as administrator** |
-| Controller not detected | Click **REFRESH**; reconnect the controller; check SDL3 compatibility |
-| Virtual controller not visible in game | Press **ENABLE** in Deadzone before launching the game |
-| Double input in game | See [Preventing double input with HidHide](#preventing-double-input-with-hidhide) |
-| Deadzone not starting on logon | Open Settings and re-enable **Start with Windows** |
-| Settings lost after reinstall | Settings are preserved in `%LOCALAPPDATA%\Deadzone` — they are not removed by the installer |
+| Symptom | What to try |
+| --- | --- |
+| Controller not detected | Reconnect it, refresh the list, and confirm it is available to SDL3. If you use HidHide, check its Applications list. |
+| No output in a game | Check for **Output active**. If initialization fails, read the message at the bottom of the window. Physical input and tuning remain available. |
+| Double input | Some games see both the physical and virtual controllers. Select only the virtual device in the game or configure HidHide below. |
+| Auto-adjust stays paused | Release all controls and watch the raw readings. Check for a held button or trigger, movement, or a stick resting beyond the idle threshold. |
+| Auto range has no room | Lower the inner minimum or the outer zone, or raise the automatic limit. Manual settings take priority. |
 
----
+### Optional HidHide setup
 
-## Known limitations
+HidHide is a separate Windows driver for hiding a physical device from games that read both controllers. When using the setup wizard, installation of HidHide is optional. For ZIP builds, see the [upstream releases](https://github.com/nefarius/HidHide/releases). Restart Windows if requested.
 
-- Only one physical controller is processed at a time (selectable via the dropdown).
-- Virtual output emulates an Xbox Series X|S controller via HIDMaestro.
-- Physical controller hiding is a manual one-time setup through HidHide.
-- Some games may behave differently when multiple controllers are visible.
-- Guide button and Share button availability depends on the SDL version, driver, and controller model.
-- Persistent identity for two physically identical controllers can be ambiguous when the hardware exposes no unique serial information.
+In **HidHide Configuration Client**, verify that **Applications** contains the exact path to this copy of `Deadzone.exe`. Under **Devices**, select the physical controller you intend to hide and enable device hiding. Confirm that Deadzone still sees the physical pad and the game receives a single controller. Disable device hiding to undo the change.
 
----
+## Build and test
 
-## Privacy
+Use the .NET 10 SDK on Windows x64. From the source folder, run
 
-Deadzone does not connect to the internet and does not transmit any data.
+```powershell
+dotnet restore Deadzone.sln
+dotnet build Deadzone.sln -c Release --no-restore
+dotnet test Deadzone.sln -c Release --no-build
+```
 
-- All settings are stored locally in `%LOCALAPPDATA%\Deadzone\settings.json`.
-- No account, login, or registration is required.
-- No analytics, telemetry, or crash-reporting services are included.
+Create a self-contained ZIP and checksums in `artifacts\release` with
 
----
+```powershell
+.\scripts\package.ps1 -Version 2.1.0 -ZipOnly
+```
 
-## Contributing
+Omit `-ZipOnly` to also build the installer. This requires [Inno Setup 7](https://jrsoftware.org/isinfo.php). The full packaging script verifies the pinned HidHide installer hash before including it. Building a package does not install the driver.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+## Licenses
 
----
-
-## License
-
-Deadzone's source code is licensed under the [MIT License](LICENSE).
-
----
-
-## Third-party software
-
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full details.
-
-| Library | Version | License |
-|---|---|---|
-| [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | 2.0.3 | MIT |
-| [ppy.SDL3-CS](https://github.com/ppy/SDL3-CS) | 2026.722.0 | MIT |
-| [SDL3](https://github.com/libsdl-org/SDL) | (via SDL3-CS) | zlib |
+Deadzone is an independent project distributed under the [MIT license](LICENSE). It is not affiliated with or endorsed by Microsoft or Xbox. See [third-party notices](THIRD_PARTY_NOTICES.md) for runtime components, driver components, build tools, test dependencies, versions, licenses and upstream links. The interface and new calibration logic use the existing WPF and .NET stack.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -19,11 +20,15 @@ public sealed class SettingsService
     private Timer? _debounceTimer;
     private AppSettings? _pendingSettings;
 
-    public SettingsService()
+    public SettingsService() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deadzone"))
     {
-        _settingsDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Deadzone");
+    }
+
+    public SettingsService(string settingsDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsDirectory);
+        _settingsDirectory = settingsDirectory;
         _settingsFilePath = Path.Combine(_settingsDirectory, "settings.json");
     }
 
@@ -48,16 +53,15 @@ public sealed class SettingsService
                 }
 
                 // Ensure controller dictionary is ordinal case-insensitive and values clamped
-                var sanitizedControllers = new System.Collections.Generic.Dictionary<string, ControllerDeadzoneSettings>(StringComparer.OrdinalIgnoreCase);
+                var sanitizedControllers = new ConcurrentDictionary<string, ControllerDeadzoneSettings>(StringComparer.OrdinalIgnoreCase);
                 if (settings.Controllers != null)
                 {
                     foreach (var (key, value) in settings.Controllers)
                     {
                         if (value != null)
                         {
-                            value.LeftStickDeadzone = Math.Clamp(value.LeftStickDeadzone, 0.0f, 1.00f);
-                            value.RightStickDeadzone = Math.Clamp(value.RightStickDeadzone, 0.0f, 1.00f);
-                            sanitizedControllers[key] = value;
+                            sanitizedControllers[key] = ControllerDeadzoneSettings.FromSettings(
+                                value.DisplayName, value.ToSettings());
                         }
                     }
                 }

@@ -4,16 +4,20 @@
     Packages Deadzone for release: restore, build, test, publish, ZIP, installer, SHA-256.
 
 .PARAMETER Version
-    Release version string, e.g. "0.1.0"
+    Release version string, e.g. "2.1.0"
+
+.PARAMETER ZipOnly
+    Build the self-contained ZIP and checksums without Inno Setup or HidHide.
 
 .EXAMPLE
-    .\scripts\package.ps1 -Version 0.1.0
+    .\scripts\package.ps1 -Version 2.1.0
 #>
 
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version
+    [string]$Version,
+    [switch]$ZipOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,22 +51,33 @@ if (-not $DotnetExe -or -not (Test-Path $DotnetExe)) {
 Write-Host "Using dotnet: $DotnetExe" -ForegroundColor Cyan
 & $DotnetExe --version
 
-# Locate Inno Setup compiler
-$IsccExe = "C:\Program Files (x86)\Inno Setup 7\ISCC.exe"
-if (-not (Test-Path $IsccExe)) {
-    $IsccExe = "C:\Program Files\Inno Setup 7\ISCC.exe"
+# A standalone release needs neither Inno Setup nor a driver download.
+if (-not $ZipOnly) {
+    $IsccExe = @(
+        "C:\Program Files (x86)\Inno Setup 7\ISCC.exe"
+        "C:\Program Files\Inno Setup 7\ISCC.exe"
+        "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $IsccExe) {
+        Write-Error "Install Inno Setup 7 from https://jrsoftware.org/isinfo.php or specify -ZipOnly."
+    }
+    Write-Host "Using ISCC: $IsccExe" -ForegroundColor Cyan
 }
-if (-not (Test-Path $IsccExe)) {
-    Write-Error "Inno Setup 7 not found. Install from https://jrsoftware.org/isinfo.php`nExpected at: C:\Program Files (x86)\Inno Setup 7\ISCC.exe"
-}
-Write-Host "Using ISCC: $IsccExe" -ForegroundColor Cyan
 
 # --- Clean old artifacts ---
 Write-Host "`n[1/8] Cleaning old artifacts..." -ForegroundColor Yellow
-if (Test-Path $PublishDir) { Remove-Item $PublishDir -Recurse -Force }
-if (Test-Path $ReleaseDir) { Remove-Item $ReleaseDir -Recurse -Force }
+if (Test-Path -LiteralPath $PublishDir) {
+    $publishPath = (Resolve-Path -LiteralPath $PublishDir).ProviderPath
+    if ($publishPath -ne [IO.Path]::GetFullPath($PublishDir)) { throw "Unexpected publish path" }
+    foreach ($path in @("$RepoRoot\artifacts", "$RepoRoot\artifacts\publish", $PublishDir)) {
+        if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Refusing to clean a linked publish directory."
+        }
+    }
+    Remove-Item -LiteralPath $publishPath -Recurse -Force
+}
 New-Item -ItemType Directory -Path $PublishDir | Out-Null
-New-Item -ItemType Directory -Path $ReleaseDir | Out-Null
+New-Item -ItemType Directory -Path $ReleaseDir -Force | Out-Null
 
 # --- Restore ---
 Write-Host "`n[2/8] Restoring NuGet packages..." -ForegroundColor Yellow
@@ -95,10 +110,17 @@ if ($LASTEXITCODE -ne 0) { Write-Error "dotnet publish failed." }
 
 # --- Verify critical output files ---
 Write-Host "`n[5b] Verifying publish output..." -ForegroundColor Yellow
-$required = @("Deadzone.exe", "HIDMaestro.Core.dll", "SDL3.dll", "LICENSE")
+$required = @(
+    "Deadzone.exe", "HIDMaestro.Core.dll", "SDL3.dll", "SDL3-CS.dll",
+    "LICENSE", "LICENSE-HIDMaestro.txt", "THIRD_PARTY_NOTICES.md", "README.md", "assets\brand\banner.png",
+    "licenses\MIT-components.txt", "licenses\LICENSE-SDL3.txt",
+    "licenses\HIDMaestro-THIRD-PARTY-NOTICES.txt",
+    "licenses\LICENSE-DotNet.txt", "licenses\LICENSE-WindowsDesktop.txt",
+    "licenses\DotNet-THIRD-PARTY-NOTICES.txt"
+)
 foreach ($f in $required) {
     $fp = Join-Path $PublishDir $f
-    if (-not (Test-Path $fp)) {
+    if (-not (Test-Path -LiteralPath $fp -PathType Leaf) -or (Get-Item -LiteralPath $fp).Length -eq 0) {
         Write-Error "Required file missing from publish output: $f`nCheck that NuGet native assets are copied correctly."
     }
     Write-Host "  OK: $f ($([math]::Round((Get-Item $fp).Length / 1MB, 2)) MB)" -ForegroundColor Green
@@ -107,40 +129,46 @@ foreach ($f in $required) {
 # --- ZIP ---
 Write-Host "`n[6/8] Creating ZIP..." -ForegroundColor Yellow
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath)
 Write-Host "  Created: $ZipPath ($([math]::Round((Get-Item $ZipPath).Length / 1MB, 2)) MB)" -ForegroundColor Green
 
-# --- Prepare redistributables ---
-Write-Host "`n[6b] Preparing redistributables..." -ForegroundColor Yellow
-$redistDir = Join-Path $RepoRoot "redist"
-New-Item -ItemType Directory -Path $redistDir -Force | Out-Null
-$hidHidePath = Join-Path $redistDir "HidHide_1.5.230_x64.exe"
-$hidHideExpectedHash = "F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6"
-if (-not (Test-Path $hidHidePath)) {
-    Write-Host "  Downloading HidHide installer..." -ForegroundColor Cyan
-    $hidHideUrl = "https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe"
-    Invoke-WebRequest -Uri $hidHideUrl -OutFile $hidHidePath -UseBasicParsing
-}
-$hidHideActualHash = (Get-FileHash $hidHidePath -Algorithm SHA256).Hash
-if ($hidHideActualHash.ToUpper() -ne $hidHideExpectedHash.ToUpper()) {
-    Write-Error "HidHide installer hash mismatch: expected $hidHideExpectedHash, got $hidHideActualHash"
-}
-Write-Host "  OK: HidHide installer verified." -ForegroundColor Green
+$releaseFiles = @($ZipPath)
+if (-not $ZipOnly) {
+    # --- Prepare redistributables ---
+    Write-Host "`n[6b] Preparing redistributables..." -ForegroundColor Yellow
+    $redistDir = Join-Path $RepoRoot "redist"
+    New-Item -ItemType Directory -Path $redistDir -Force | Out-Null
+    $hidHidePath = Join-Path $redistDir "HidHide_1.5.230_x64.exe"
+    $hidHideExpectedHash = "F4BBBCB82E6258641B887C74BC81C4C5F66E4AA811808DFC304347687B7605F6"
+    if (-not (Test-Path $hidHidePath)) {
+        Write-Host "  Downloading HidHide installer..." -ForegroundColor Cyan
+        $hidHideUrl = "https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe"
+        Invoke-WebRequest -Uri $hidHideUrl -OutFile $hidHidePath -UseBasicParsing
+    }
+    $hidHideActualHash = (Get-FileHash $hidHidePath -Algorithm SHA256).Hash
+    if ($hidHideActualHash.ToUpper() -ne $hidHideExpectedHash.ToUpper()) {
+        Write-Error "HidHide installer hash mismatch: expected $hidHideExpectedHash, got $hidHideActualHash"
+    }
+    Write-Host "  OK: HidHide installer verified." -ForegroundColor Green
 
-# --- Installer ---
-Write-Host "`n[7/8] Building installer..." -ForegroundColor Yellow
-# Pass version to ISCC via define override
-& $IsccExe "/DMyAppVersion=$Version" $IssFile
-if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed." }
-if (-not (Test-Path $SetupPath)) {
-    Write-Error "Installer not found at expected path: $SetupPath"
+    # --- Installer ---
+    Write-Host "`n[7/8] Building installer..." -ForegroundColor Yellow
+    # Pass version to ISCC via define override
+    & $IsccExe "/DMyAppVersion=$Version" $IssFile
+    if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed." }
+    if (-not (Test-Path $SetupPath)) {
+        Write-Error "Installer not found at expected path: $SetupPath"
+    }
+    Write-Host "  Created: $SetupPath ($([math]::Round((Get-Item $SetupPath).Length / 1MB, 2)) MB)" -ForegroundColor Green
+
+    $releaseFiles += $SetupPath
 }
-Write-Host "  Created: $SetupPath ($([math]::Round((Get-Item $SetupPath).Length / 1MB, 2)) MB)" -ForegroundColor Green
 
 # --- SHA-256 ---
 Write-Host "`n[8/8] Computing SHA-256 hashes..." -ForegroundColor Yellow
 $sumsContent = @()
-foreach ($file in @($ZipPath, $SetupPath)) {
+foreach ($file in $releaseFiles) {
     $hash = (Get-FileHash $file -Algorithm SHA256).Hash
     $name = Split-Path -Leaf $file
     $sumsContent += "$hash  $name"
@@ -152,6 +180,6 @@ Write-Host "  Written: $SumsPath" -ForegroundColor Green
 Write-Host "`n========================================" -ForegroundColor Magenta
 Write-Host "  Deadzone v$Version release COMPLETE" -ForegroundColor Magenta
 Write-Host "========================================" -ForegroundColor Magenta
-Write-Host "  Installer : $SetupPath"
+if (-not $ZipOnly) { Write-Host "  Installer : $SetupPath" }
 Write-Host "  ZIP       : $ZipPath"
 Write-Host "  SHA256    : $SumsPath"

@@ -16,14 +16,20 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);MSB3246</NoWarn>
     <!-- Version metadata -->
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
     <Product>Deadzone</Product>
     <Description>Controller radial deadzone utility for Windows</Description>
     <Company>Deadzone contributors</Company>
     <Copyright>Copyright (c) 2026 Deadzone contributors</Copyright>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\assets\Deadzone.ico" Link="Deadzone.ico" />
+    <None Include="..\..\assets\brand\banner.png;..\..\assets\brand\preview.png" Link="assets\brand\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <!-- SDL3 NuGet package -->
   <ItemGroup>
@@ -37,17 +43,29 @@
       <Private>true</Private>
       <EmbedInteropTypes>false</EmbedInteropTypes>
     </Reference>
-    <None Include="..\..\lib\HIDMaestro\2.0.3\LICENSE">
-      <Link>LICENSE</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Include="..\..\lib\HIDMaestro\2.0.3\LICENSE">
-      <Link>LICENSE-HIDMaestro.txt</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
+    <None Include="..\..\lib\HIDMaestro\2.0.3\LICENSE" Link="LICENSE-HIDMaestro.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\LICENSE;..\..\THIRD_PARTY_NOTICES.md;..\..\README.md" Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\*.txt" Link="licenses\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- Use the notices from the runtime packs actually selected by the SDK. -->
+  <Target Name="IncludeRuntimeNotices" BeforeTargets="ComputeFilesToPublish"
+          DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <PropertyGroup>
+      <_CorePack Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'">%(ResolvedRuntimePack.PackageDirectory)</_CorePack>
+      <_DesktopPack Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'">%(ResolvedRuntimePack.PackageDirectory)</_DesktopPack>
+    </PropertyGroup>
+    <Error Condition="'$(_CorePack)' == '' or '$(_DesktopPack)' == ''"
+           Text="Could not locate the .NET runtime packs for license inclusion." />
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(_CorePack)\LICENSE.TXT" RelativePath="licenses\LICENSE-DotNet.txt" />
+      <ResolvedFileToPublish Include="$(_CorePack)\THIRD-PARTY-NOTICES.TXT" RelativePath="licenses\DotNet-THIRD-PARTY-NOTICES.txt" />
+      <ResolvedFileToPublish Include="$(_DesktopPack)\LICENSE" RelativePath="licenses\LICENSE-WindowsDesktop.txt" />
+    </ItemGroup>
+  </Target>
 
   <!-- Project reference to Deadzone.Core -->
   <ItemGroup>

@@ -1,0 +1,102 @@
+<UserControl x:Class="Deadzone.App.StickPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Deadzone.App"
+    Foreground="{StaticResource BrushTextPrimary}" FontSize="14">
+    <UserControl.Resources>
+        <Style x:Key="Reading" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+        </Style>
+        <Style x:Key="Number" TargetType="TextBlock" BasedOn="{StaticResource Reading}">
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+    </UserControl.Resources>
+    <Border Style="{StaticResource Panel}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*" MinHeight="188" MaxHeight="330"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Margin="0,0,-5,0"
+                        Click="Reset_Click" ToolTip="Restore 8% inner, 0% outer and manual control for this stick">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE777;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/>
+                        <TextBlock Text="Reset"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="Heading" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Grid Grid.Row="1" Margin="0,6,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.36*"/>
+                    <ColumnDefinition Width="*" MinWidth="148"/>
+                </Grid.ColumnDefinitions>
+                <Viewbox Margin="0,0,14,0">
+                    <local:StickPlot x:Name="Plot" Width="220" Height="220" UseLayoutRounding="False"/>
+                </Viewbox>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="10" Height="10" Stroke="{StaticResource RawBrush}" StrokeThickness="2" Margin="0,0,7,0"/>
+                        <TextBlock Text="Raw input" Foreground="{StaticResource RawBrush}" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <TextBlock x:Name="RawAxes" Style="{StaticResource Reading}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <Ellipse Width="10" Height="10" Fill="{StaticResource BrushAccent}" Margin="0,0,7,0"/>
+                        <TextBlock Text="Output" Foreground="{StaticResource BrushAccent}" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <TextBlock x:Name="OutputAxes" Style="{StaticResource Reading}"/>
+                    <Border Height="1" Background="{StaticResource BrushBorder}" Margin="0,14,0,10"/>
+                    <TextBlock x:Name="ActiveText" Style="{StaticResource Secondary}"/>
+                    <TextBlock x:Name="FullText" Style="{StaticResource Secondary}" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Grid>
+            <StackPanel Grid.Row="2">
+                <Border Height="1" Background="{StaticResource BrushBorder}"/>
+                <Grid Margin="0,10,0,9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="112"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="52"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="38"/>
+                        <RowDefinition Height="38"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Inner zone" VerticalAlignment="Center" FontWeight="SemiBold"
+                               ToolTip="Ignore movement within this distance from center. This is the minimum when auto-adjust is on."/>
+                    <Slider x:Name="Inner" Grid.Column="1" Value="8" ToolTip="Movement starts past this point. At 100% the stick is off."/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource Number}" Foreground="{StaticResource BrushAccent}"
+                               Text="{Binding Value, ElementName=Inner, StringFormat={}{0:0}%}"/>
+                    <TextBlock Grid.Row="1" Text="Outer zone" VerticalAlignment="Center" FontWeight="SemiBold"
+                               ToolTip="Reach full output before the physical edge. At 10% outer, 90% travel gives full output."/>
+                    <Slider x:Name="Outer" Grid.Row="1" Grid.Column="1" Foreground="{StaticResource OuterBrush}"
+                            ToolTip="The last part of stick travel sends full output. Leave at least 1% between zones."/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource Number}" Foreground="{StaticResource OuterBrush}"
+                               Text="{Binding Value, ElementName=Outer, StringFormat={}{0:0}%}"/>
+                </Grid>
+                <Border Height="1" Background="{StaticResource BrushBorder}"/>
+                <DockPanel Margin="0,12,0,0">
+                    <Button x:Name="Analyze" DockPanel.Dock="Right" Content="Test drift" Height="32" Click="Analyze_Click"
+                            ToolTip="Release this stick for three seconds to measure its drift." ToolTipService.ShowOnDisabled="True"/>
+                    <CheckBox x:Name="Auto" Content="Auto-adjust inner" VerticalAlignment="Center"
+                              ToolTip="Learn from both sticks at rest. The inner slider sets the minimum. Adjustment pauses during play."/>
+                </DockPanel>
+                <Grid Height="30" Margin="0,4,0,-5">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="Apply" Height="28" Style="{StaticResource Flat}" Foreground="{StaticResource BrushAccent}"
+                                Visibility="Collapsed" Click="Apply_Click"/>
+                        <TextBlock x:Name="Feedback" Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

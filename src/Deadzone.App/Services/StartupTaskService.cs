@@ -109,9 +109,17 @@ public static class StartupTaskService
                 };
 
                 using var process = Process.Start(psi);
-                if (process != null)
+                if (process == null || !process.WaitForExit(5000))
                 {
-                    process.WaitForExit(5000);
+                    errorMessage = "Task Scheduler did not respond.";
+                    return false;
+                }
+                if (process.ExitCode != 0)
+                {
+                    errorMessage = process.StandardError.ReadToEnd().Trim();
+                    if (string.IsNullOrEmpty(errorMessage))
+                        errorMessage = "Windows could not remove the startup task.";
+                    return false;
                 }
 
                 return true;

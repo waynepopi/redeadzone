@@ -7,76 +7,41 @@ public static class DeadzoneProcessor
 {
     public static StickVector ApplyRadial(
         StickVector input,
-        float deadzone)
+        float deadzone,
+        float outerDeadzone = 0f)
     {
-        deadzone = Math.Clamp(
-            deadzone,
-            0f,
-            1.00f);
+        deadzone = DeadzoneSettings.ClampInner(deadzone);
+        outerDeadzone = DeadzoneSettings.ClampOuter(deadzone, outerDeadzone);
 
-        if (deadzone <= 0f)
+        if (!float.IsFinite(input.X) || !float.IsFinite(input.Y) || deadzone >= 1f)
+            return default;
+
+        if (deadzone == 0f && outerDeadzone == 0f)
             return input;
 
         float x = input.X;
         float y = input.Y;
+        float magnitude = MathF.Sqrt(x * x + y * y);
+        if (magnitude <= deadzone || magnitude <= float.Epsilon)
+            return default;
 
-        float magnitude =
-            MathF.Sqrt(
-                (x * x) +
-                (y * y));
-
-        if (deadzone >= 1f ||
-            magnitude <= deadzone ||
-            magnitude <= float.Epsilon)
-        {
-            return new StickVector(
-                0f,
-                0f);
-        }
-
-        float scaledMagnitude =
-            (magnitude - deadzone) /
-            (1f - deadzone);
-
-        float scale =
-            scaledMagnitude /
-            magnitude;
-
-        float outputX =
-            Math.Clamp(
-                x * scale,
-                -1f,
-                1f);
-
-        float outputY =
-            Math.Clamp(
-                y * scale,
-                -1f,
-                1f);
-
-        return new StickVector(
-            outputX,
-            outputY);
+        // Preserve the original square corner behavior for inner-only profiles.
+        // When outer correction is on, cap the radius before restoring direction.
+        float fullTravel = 1f - outerDeadzone;
+        float outputRadius = outerDeadzone > 0f && magnitude >= fullTravel
+            ? 1f
+            : (magnitude - deadzone) / (fullTravel - deadzone);
+        float scale = outputRadius / magnitude;
+        return new(Math.Clamp(x * scale, -1f, 1f), Math.Clamp(y * scale, -1f, 1f));
     }
 
-    public static ControllerState Apply(
-        ControllerState state,
-        DeadzoneSettings settings)
+    public static ControllerState Apply(ControllerState state, DeadzoneSettings settings) =>
+        Apply(state, settings, new(settings.LeftStickDeadzone, settings.RightStickDeadzone, 0, false));
+
+    public static ControllerState Apply(ControllerState state, DeadzoneSettings settings,
+        CalibrationResult calibration) => state with
     {
-        StickVector left =
-            ApplyRadial(
-                state.LeftStick,
-                settings.LeftStickDeadzone);
-
-        StickVector right =
-            ApplyRadial(
-                state.RightStick,
-                settings.RightStickDeadzone);
-
-        return state with
-        {
-            LeftStick = left,
-            RightStick = right
-        };
-    }
+        LeftStick = ApplyRadial(state.LeftStick, calibration.LeftInner, settings.LeftOuterDeadzone),
+        RightStick = ApplyRadial(state.RightStick, calibration.RightInner, settings.RightOuterDeadzone)
+    };
 }

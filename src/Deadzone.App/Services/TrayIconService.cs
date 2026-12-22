@@ -34,7 +34,6 @@ public sealed class TrayIconService : IDisposable
     private IntPtr _hwnd = IntPtr.Zero;
     private HwndSource? _source;
     private bool _isAdded;
-    private IntPtr _hIcon = IntPtr.Zero;
 
     public Action? OnRestoreRequested { get; set; }
     public Action? OnExitRequested { get; set; }
@@ -51,9 +50,6 @@ public sealed class TrayIconService : IDisposable
 
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
-
-        // Load standard application icon
-        _hIcon = LoadIcon(IntPtr.Zero, IDI_APPLICATION);
     }
 
     public void ShowTrayIcon()
@@ -83,7 +79,14 @@ public sealed class TrayIconService : IDisposable
         nid.uID = 1;
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = WM_TRAYCALLBACK;
-        nid.hIcon = _hIcon;
+        // Borrow WPF's current DPI-specific icon. Its lifetime belongs to the window.
+        const uint WM_GETICON = 0x007F;
+        const int ICON_SMALL2 = 2, ICON_SMALL = 0;
+        nid.hIcon = SendMessageW(_hwnd, WM_GETICON, new IntPtr(ICON_SMALL2), IntPtr.Zero);
+        if (nid.hIcon == IntPtr.Zero)
+            nid.hIcon = SendMessageW(_hwnd, WM_GETICON, new IntPtr(ICON_SMALL), IntPtr.Zero);
+        if (nid.hIcon == IntPtr.Zero)
+            nid.hIcon = LoadIcon(IntPtr.Zero, IDI_APPLICATION);
         nid.szTip = "Deadzone";
         return nid;
     }
@@ -181,6 +184,9 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern bool Shell_NotifyIconW(int dwMessage, ref NOTIFYICONDATA lpdata);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern IntPtr LoadIcon(IntPtr hInstance, IntPtr lpIconName);
