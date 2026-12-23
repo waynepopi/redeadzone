@@ -16,7 +16,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);MSB3246</NoWarn>
     <!-- Version metadata -->
-    <Version>2.1.0</Version>
+    <Version>2.1.2</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <Product>Deadzone</Product>

@@ -1,313 +1,181 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.InteropServices;
 using Deadzone.Core.Models;
 using SDL;
 using static SDL.SDL3;
 
 namespace Deadzone.App.Input;
 
+/// <summary>
+/// All pads share a single SDL lifetime. An instance ID identifies one connection
+/// only. A refresh never closes an existing, connected handle.
+/// </summary>
 public sealed unsafe class SdlControllerInput : IControllerInput
 {
-    private readonly object _syncLock = new();
-    private IntPtr _gamepad = IntPtr.Zero;
-    private bool _isInitialized;
-    private string _controllerName = string.Empty;
-    private ControllerDescriptor? _currentDescriptor;
-    private IReadOnlyList<ControllerDescriptor> _availableControllers = Array.Empty<ControllerDescriptor>();
-
-    public string ControllerName
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                return _controllerName;
-            }
-        }
-    }
-
-    public bool IsInitialized
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                return _isInitialized;
-            }
-        }
-    }
-
-    public bool IsOpen
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                return _isInitialized && _gamepad != IntPtr.Zero;
-            }
-        }
-    }
-
-    public bool IsConnected
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                if (_gamepad == IntPtr.Zero)
-                    return false;
-
-                return SDL_GamepadConnected((SDL_Gamepad*)_gamepad);
-            }
-        }
-    }
-
-    public ControllerDescriptor? CurrentDescriptor
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                return _currentDescriptor;
-            }
-        }
-    }
-
-    public IReadOnlyList<ControllerDescriptor> AvailableControllers
-    {
-        get
-        {
-            lock (_syncLock)
-            {
-                return _availableControllers;
-            }
-        }
-    }
+    private sealed record Pad(IntPtr Handle, string Name, string ModelKey, string? SerialKey);
+    private readonly object _sync = new();
+    private readonly Dictionary<uint, Pad> _pads = new();
+    private readonly ControllerIdentity _identity = new();
+    private bool _initialized;
+    private bool _outputActive;
+    private long _admitOpaqueAfter;
+    private volatile bool _hasDeferredDevices;
+    public bool HasDeferredDevices => _hasDeferredDevices;
 
     public void Initialize()
     {
-        lock (_syncLock)
+        lock (_sync)
         {
-            if (_isInitialized)
-                return;
-
+            if (_initialized) return;
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-
             if (!SDL_Init(SDL_InitFlags.SDL_INIT_GAMEPAD))
-            {
                 throw new InvalidOperationException($"SDL gamepad initialization failed: {GetSdlError()}");
-            }
 
-            _isInitialized = true;
-            // Immediate first enumeration on startup so pre-connected controllers appear without replugging
-            EnumerateControllersInternal();
+            // This application polls, so do not grow an unconsumed SDL event queue.
+            SDL_SetGamepadEventsEnabled(false);
+            SDL_SetJoystickEventsEnabled(false);
+            _initialized = true;
+        }
+    }
+
+    public void SetOutputActive(bool active)
+    {
+        lock (_sync)
+        {
+            if (_outputActive && !active)
+                _admitOpaqueAfter = Environment.TickCount64 + 1500;
+            _outputActive = active;
+        }
+    }
+
+    public void Update()
+    {
+        lock (_sync)
+        {
+            // Update all devices once per tick. SDL_PumpEvents requires the main
+            // thread, whereas this manual update can run on the polling thread.
+            if (_initialized) SDL_UpdateGamepads();
         }
     }
 
     public IReadOnlyList<ControllerDescriptor> EnumerateControllers()
     {
-        lock (_syncLock)
+        lock (_sync)
         {
-            if (!_isInitialized)
-                return Array.Empty<ControllerDescriptor>();
+            if (!_initialized) return Array.Empty<ControllerDescriptor>();
 
-            return EnumerateControllersInternal();
-        }
-    }
+            int count = 0;
+            var ids = SDL_GetGamepads(&count);
+            if (ids == null)
+                throw new InvalidOperationException($"SDL gamepad enumeration failed: {GetSdlError()}");
 
-    private IReadOnlyList<ControllerDescriptor> EnumerateControllersInternal()
-    {
-        SDL_PumpEvents();
-        SDL_UpdateGamepads();
-
-        int count = 0;
-        SDL_JoystickID* gamepads = SDL_GetGamepads(&count);
-
-        if (gamepads == null || count == 0)
-        {
-            if (gamepads != null)
-                SDL_free(gamepads);
-
-            _availableControllers = Array.Empty<ControllerDescriptor>();
-            return _availableControllers;
-        }
-
-        try
-        {
-            var rawList = new List<(uint id, string rawName, ushort vendor, ushort product, ushort version, string guidHex)>(count);
-
-            for (int i = 0; i < count; i++)
+            try
             {
-                SDL_JoystickID id = gamepads[i];
-                string? name = SDL_GetGamepadNameForID(id);
-                string rawName = string.IsNullOrWhiteSpace(name) ? "Gamepad" : name.Trim();
-                ushort vendor = SDL_GetGamepadVendorForID(id);
-                ushort product = SDL_GetGamepadProductForID(id);
-                ushort version = SDL_GetGamepadProductVersionForID(id);
-                SDL_GUID guid = SDL_GetGamepadGUIDForID(id);
-                string guidHex = GuidToHex(guid);
+                // A transient omission from GetGamepads must not stop another pad.
+                foreach (var pair in _pads.ToArray())
+                    if (!SDL_GamepadConnected((SDL_Gamepad*)pair.Value.Handle)) Close(pair.Key);
 
-                rawList.Add(((uint)id, rawName, vendor, product, version, guidHex));
-            }
-
-            // Differentiate duplicate names within this session (e.g. "Name", "Name (2)")
-            var nameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var keyCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var item in rawList)
-            {
-                nameCounts[item.rawName] = nameCounts.GetValueOrDefault(item.rawName) + 1;
-                string baseKey = $"pad:{item.guidHex}_{item.vendor:X4}_{item.product:X4}_{item.version:X4}_{item.rawName}";
-                keyCounts[baseKey] = keyCounts.GetValueOrDefault(baseKey) + 1;
-            }
-
-            var nameRunningIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var descriptors = new List<ControllerDescriptor>(rawList.Count);
-
-            foreach (var item in rawList)
-            {
-                string displayName = item.rawName;
-                string baseKey = $"pad:{item.guidHex}_{item.vendor:X4}_{item.product:X4}_{item.version:X4}_{item.rawName}";
-                string key = baseKey;
-
-                if (nameCounts[item.rawName] > 1)
+                bool deferred = false;
+                bool? opaqueAllowed = null;
+                for (int i = 0; i < count; ++i)
                 {
-                    int index = nameRunningIndex.GetValueOrDefault(item.rawName) + 1;
-                    nameRunningIndex[item.rawName] = index;
-                    if (index > 1)
+                    uint id = (uint)ids[i];
+                    if (_pads.ContainsKey(id)) continue;
+
+                    var origin = WindowsControllerOrigin.Identify(SDL_GetGamepadPathForID(ids[i]));
+                    if (origin == WindowsControllerOrigin.Origin.Virtual) continue;
+                    if (origin == WindowsControllerOrigin.Origin.Unknown)
                     {
-                        displayName = $"{item.rawName} ({index})";
+                        opaqueAllowed ??= !_outputActive && Environment.TickCount64 >= _admitOpaqueAfter
+                            && WindowsControllerOrigin.CanAdmitOpaqueDevices();
+                        if (!opaqueAllowed.Value)
+                        {
+                            deferred = true;
+                            continue;
+                        }
                     }
-                    key = $"{baseKey}#id{item.id}";
+                    Open(ids[i]);
                 }
-
-                // If multiple identical controllers exist simultaneously without a distinguishing serial,
-                // mark identity as unreliable for cross-session guessing
-                bool isReliable = keyCounts[baseKey] <= 1;
-
-                string connectionLabel = "Connected";
-                if (_gamepad != IntPtr.Zero && _currentDescriptor != null && _currentDescriptor.InstanceId == item.id)
+                _hasDeferredDevices = deferred;
+                _identity.RejectDuplicates(_pads.Values.Select(p => p.SerialKey));
+                var result = new List<ControllerDescriptor>(_pads.Count);
+                foreach (var (id, pad) in _pads)
                 {
-                    SDL_JoystickConnectionState conn = SDL_GetGamepadConnectionState((SDL_Gamepad*)_gamepad);
-                    connectionLabel = conn switch
+                    bool reliable = _identity.IsReliable(pad.SerialKey);
+                    string label = SDL_GetGamepadConnectionState((SDL_Gamepad*)pad.Handle) switch
                     {
                         SDL_JoystickConnectionState.SDL_JOYSTICK_CONNECTION_WIRED => "USB",
                         SDL_JoystickConnectionState.SDL_JOYSTICK_CONNECTION_WIRELESS => "Wireless",
                         _ => "Connected"
                     };
+                    // Preserve a rejected digest so the profile store can remember
+                    // that this key was ambiguous even after a process restart.
+                    result.Add(new ControllerDescriptor(pad.SerialKey ?? pad.ModelKey,
+                        pad.Name, id, reliable, true, label, pad.ModelKey));
                 }
-
-                descriptors.Add(new ControllerDescriptor(
-                    Key: key,
-                    DisplayName: displayName,
-                    InstanceId: item.id,
-                    IsReliableIdentity: isReliable,
-                    IsConnected: true,
-                    ConnectionLabel: connectionLabel));
+                return result;
             }
+            finally { SDL_free(ids); }
+        }
+    }
 
-            _availableControllers = descriptors;
-            return _availableControllers;
+    private void Open(SDL_JoystickID id)
+    {
+        SDL_Gamepad* handle = SDL_OpenGamepad(id);
+        if (handle == null) return; // Disappeared or busy. Retry on the next scan.
+        try
+        {
+            if (!SDL_GamepadConnected(handle)) return;
+            // A backend may only report a path after a successful open.
+            string? path = SDL_GetGamepadPath(handle);
+            if (WindowsControllerOrigin.Identify(path) == WindowsControllerOrigin.Origin.Virtual) return;
+
+            string? sourceName = SDL_GetGamepadNameForID(id);
+            string name = string.IsNullOrWhiteSpace(sourceName) ? "Gamepad" : sourceName.Trim();
+            var guid = SDL_GetGamepadGUIDForID(id);
+            string guidHex = Convert.ToHexString(new ReadOnlySpan<byte>(&guid, sizeof(SDL_GUID)));
+            ushort vendor = SDL_GetGamepadVendorForID(id);
+            ushort product = SDL_GetGamepadProductForID(id);
+            ushort version = SDL_GetGamepadProductVersionForID(id);
+            string model = $"pad:{guidHex}_{vendor:X4}_{product:X4}_{version:X4}_{name}";
+            string? serialKey = ControllerIdentity.SerialKey(model, SDL_GetGamepadSerial(handle));
+            _pads.Add((uint)id, new Pad((IntPtr)handle, name, model, serialKey));
+            handle = null; // The dictionary now owns this reference.
         }
         finally
         {
-            SDL_free(gamepads);
+            if (handle != null) SDL_CloseGamepad(handle);
         }
     }
 
-    public bool TryOpen(string? targetKey, out string? errorMessage)
+    private void Close(uint id)
     {
-        errorMessage = null;
+        if (_pads.Remove(id, out var pad)) SDL_CloseGamepad((SDL_Gamepad*)pad.Handle);
+    }
 
-        lock (_syncLock)
+    public void Dispose()
+    {
+        lock (_sync)
         {
-            if (!_isInitialized)
-            {
-                errorMessage = "SDL is not initialized.";
-                return false;
-            }
-
-            // Refresh available controllers
-            var candidates = EnumerateControllersInternal();
-            if (candidates.Count == 0)
-            {
-                CloseInternal();
-                errorMessage = "No controller detected.";
-                return false;
-            }
-
-            ControllerDescriptor? target = null;
-            if (!string.IsNullOrWhiteSpace(targetKey))
-            {
-                target = candidates.FirstOrDefault(c =>
-                    string.Equals(c.Key, targetKey, StringComparison.OrdinalIgnoreCase)
-                    || c.Key.StartsWith(targetKey, StringComparison.OrdinalIgnoreCase)
-                    || targetKey.StartsWith(c.Key, StringComparison.OrdinalIgnoreCase)
-                    || targetKey.EndsWith(c.Key, StringComparison.OrdinalIgnoreCase));
-
-                if (target == null)
-                {
-                    // Target preferred controller is not in the candidate list
-                    errorMessage = "Preferred controller not found.";
-                    return false;
-                }
-            }
-            else
-            {
-                target = candidates[0];
-            }
-
-            // If already open to this device and connected, no need to re-open
-            if (_gamepad != IntPtr.Zero && _currentDescriptor?.InstanceId == target.InstanceId && SDL_GamepadConnected((SDL_Gamepad*)_gamepad))
-            {
-                return true;
-            }
-
-            CloseInternal();
-
-            SDL_Gamepad* pad = SDL_OpenGamepad((SDL_JoystickID)target.InstanceId);
-            if (pad == null)
-            {
-                errorMessage = $"Failed to open controller: {GetSdlError()}";
-                return false;
-            }
-
-            _gamepad = (IntPtr)pad;
-            _controllerName = target.DisplayName;
-
-            SDL_JoystickConnectionState conn = SDL_GetGamepadConnectionState(pad);
-            string connectionLabel = conn switch
-            {
-                SDL_JoystickConnectionState.SDL_JOYSTICK_CONNECTION_WIRED => "USB",
-                SDL_JoystickConnectionState.SDL_JOYSTICK_CONNECTION_WIRELESS => "Wireless",
-                _ => "Connected"
-            };
-
-            _currentDescriptor = target with
-            {
-                ConnectionLabel = connectionLabel
-            };
-
-            return true;
+            if (!_initialized) return;
+            foreach (var pad in _pads.Values) SDL_CloseGamepad((SDL_Gamepad*)pad.Handle);
+            _pads.Clear();
+            _hasDeferredDevices = false;
+            SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD);
+            _initialized = false;
         }
     }
 
-    public bool TryRead(out ControllerState state)
+    public bool TryRead(uint instanceId, out ControllerState state)
     {
         state = default;
-
-        lock (_syncLock)
+        lock (_sync)
         {
-            if (_gamepad == IntPtr.Zero)
-                return false;
-
-            SDL_Gamepad* pad = (SDL_Gamepad*)_gamepad;
+            if (!_pads.TryGetValue(instanceId, out var opened)) return false;
+            var pad = (SDL_Gamepad*)opened.Handle;
             if (!SDL_GamepadConnected(pad))
+            {
+                Close(instanceId);
                 return false;
-
-            SDL_UpdateGamepads();
+            }
 
             short rawLeftX = SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFTX);
             short rawLeftY = SDL_GetGamepadAxis(pad, SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFTY);
@@ -380,50 +248,6 @@ public sealed unsafe class SdlControllerInput : IControllerInput
 
             return true;
         }
-    }
-
-    public void Close()
-    {
-        lock (_syncLock)
-        {
-            CloseInternal();
-        }
-    }
-
-    private void CloseInternal()
-    {
-        if (_gamepad != IntPtr.Zero)
-        {
-            SDL_CloseGamepad((SDL_Gamepad*)_gamepad);
-            _gamepad = IntPtr.Zero;
-        }
-
-        _controllerName = string.Empty;
-        _currentDescriptor = null;
-    }
-
-    public void Dispose()
-    {
-        lock (_syncLock)
-        {
-            CloseInternal();
-
-            if (_isInitialized)
-            {
-                SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD);
-                _isInitialized = false;
-            }
-        }
-    }
-
-    private static string GuidToHex(SDL_GUID guid)
-    {
-        byte[] bytes = new byte[sizeof(SDL_GUID)];
-        fixed (byte* p = bytes)
-        {
-            *(SDL_GUID*)p = guid;
-        }
-        return Convert.ToHexString(bytes);
     }
 
     private static float NormalizeStick(short value)

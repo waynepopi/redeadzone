@@ -21,11 +21,12 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly IdleCalibration _previewCalibration = new();
     private DeadzoneSettings _profile = DeadzoneSettings.Default;
-    private ControllerDescriptor? _device;
-    private IReadOnlyList<ControllerDescriptor>? _listed;
+    private readonly HidMaestroOutputFactory _outputs = new();
+    private ControllerSession? _device;
+    private IReadOnlyList<ControllerSession>? _listed;
     private bool _loading, _busy, _closed;
-    private string? _error, _lastPipelineError;
-    private bool? _outputShown;
+    private string? _error;
+    private (bool active, bool identifying, bool deferred, int outputs, int pressed, int fault, string? problem)? _lastStatus;
     private int _idleShown = -1;
 
     public MainWindow()
@@ -34,7 +35,7 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         _appSettings = _settingsService.Load();
-        _pipeline = new ControllerPipeline(new SdlControllerInput(), new HidMaestroVirtualController(),
+        _pipeline = new ControllerPipeline(new SdlControllerInput(), _outputs.Create,
                                            _settingsService, _appSettings);
         _tray = new TrayIconService(this)
         {
@@ -64,7 +65,6 @@ public partial class MainWindow : Window
         _tray.Initialize();
         try
         {
-            _pipeline.Initialize();
             _pipeline.StartMonitoring();
         }
         catch (Exception ex)
@@ -72,7 +72,7 @@ public partial class MainWindow : Window
             _error = $"Controller input unavailable. {ex.Message}";
         }
         _timer.Start();
-        RefreshStatus();
+        RefreshStatus(true);
         if (_appSettings.StartMinimizedToTray &&
             Environment.GetCommandLineArgs().Contains("--startup", StringComparer.OrdinalIgnoreCase))
             HideToTray();
@@ -83,6 +83,7 @@ public partial class MainWindow : Window
         _closed = true;
         _timer.Stop();
         _pipeline.Dispose();
+        _outputs.Dispose();
         _settingsService.Save(_appSettings);
         _tray.Dispose();
     }
@@ -119,17 +120,13 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         new SettingsWindow(_settingsService, _appSettings) { Owner = this }.ShowDialog();
-        _pipeline.UpdateAppSettings(_appSettings);
     }
 
     private void Tick()
     {
         if (_closed) return;
-        var device = _pipeline.CurrentDescriptor;
-        if (!ReferenceEquals(_device, device)) SetDevice(device);
-        if (_outputShown != _pipeline.IsOutputEnabled || _lastPipelineError != _pipeline.LastError)
-            RefreshStatus();
         if (!_busy && !ControllerComboBox.IsDropDownOpen) UpdateDevices();
+        RefreshStatus();
 
         // Input processing and calibration continue in the pipeline when the UI is hidden.
         if (IsLoaded && (!IsVisible || WindowState == WindowState.Minimized)) return;
@@ -140,7 +137,7 @@ public partial class MainWindow : Window
             var calibration = _previewCalibration.Update(raw, _profile, Environment.TickCount64);
             RenderFrame(raw, DeadzoneProcessor.Apply(raw, _profile, calibration), calibration);
         }
-        else if (_pipeline.LatestFrame is { } frame)
+        else if (_device.LatestFrame is { } frame)
             RenderFrame(frame.Raw, frame.Processed, frame.Calibration);
     }
 
@@ -162,13 +159,13 @@ public partial class MainWindow : Window
         };
     }
 
-    private void SetDevice(ControllerDescriptor? device)
+    private void SetDevice(ControllerSession? device)
     {
         _device = device;
-        _listed = null;
+        _lastStatus = null;
         _loading = true;
         _previewCalibration.Reset();
-        _profile = device != null ? _pipeline.CurrentSettings : DeadzoneSettings.Default;
+        _profile = device?.CurrentSettings ?? DeadzoneSettings.Default;
         if (device == null && _appSettings.PreferredControllerKey is { } preferred &&
             _appSettings.Controllers.TryGetValue(preferred, out var saved))
             _profile = saved.ToSettings();
@@ -177,6 +174,12 @@ public partial class MainWindow : Window
         RightPanel.LoadProfile(_profile.RightStickDeadzone, _profile.RightOuterDeadzone, _profile.RightAuto, device != null);
         Delay.SelectedIndex = _profile.IdleSeconds - 5;
         Limit.SelectedIndex = (int)Math.Round(_profile.AutoLimit * 100) - 1;
+        bool pending = device?.NeedsConfirmation == true;
+        PairBanner.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        Workspace.MinHeight = pending ? 680 : 646;
+        LeftPanel.IsEnabled = RightPanel.IsEnabled = Limit.IsEnabled = Delay.IsEnabled = !pending;
+        LeftPanel.Opacity = RightPanel.Opacity = pending ? .6 : 1;
+        IdleStatus.Text = pending ? "Identify this controller to enable calibration." : "";
         _loading = false;
         _idleShown = -1;
         _error = null;
@@ -191,119 +194,139 @@ public partial class MainWindow : Window
             Delay.SelectedIndex + 5, (Limit.SelectedIndex + 1) / 100f).Normalize();
         _idleShown = -1;
         // Preview edits never reach the device or its saved profile.
-        if (_device != null && ReferenceEquals(_device, _pipeline.CurrentDescriptor))
-        {
-            _pipeline.UpdateSettings(_profile);
-            _pipeline.SaveDeadzoneForCurrentController(_profile);
-        }
+        if (_device != null) _pipeline.UpdateSettings(_device, _profile);
     }
 
-    private void RefreshStatus()
+    private void RefreshStatus(bool force = false)
     {
-        bool online = _device != null;
-        bool active = _pipeline.IsOutputEnabled;
-        _outputShown = active;
-        _lastPipelineError = _pipeline.LastError;
+        bool online = _device?.IsConnected == true;
+        bool active = _device?.IsOutputEnabled == true;
+        bool pending = _device?.NeedsConfirmation == true;
+        bool identifying = pending && _pipeline.Identifying == _device;
+        int outputs = 0, pressed = 0, fault = 0;
+        if (_listed != null)
+        {
+            for (int i = 0; i < _listed.Count; ++i)
+            {
+                var pad = _listed[i];
+                if (pad.IsOutputEnabled) ++outputs;
+                if (pad.LastError != null) fault = pad.Slot + 1;
+                if (pad.LatestFrame is { } frame && (frame.Raw.Buttons & ControllerButtons.A) != 0)
+                    pressed = pad.Slot + 1;
+            }
+        }
+
+        bool deferred = _pipeline.HasDeferredDevices;
+        string? problem = _error ?? _device?.LastError ?? _pipeline.LastError;
+        var current = (active, identifying, deferred, outputs, pressed, fault, problem);
+        if (!force && _lastStatus == current) return;
+        _lastStatus = current;
+
+        if (_listed != null && _listed.Count == ControllerComboBox.Items.Count)
+        {
+            for (int i = 0; i < _listed.Count; ++i)
+            {
+                var pad = _listed[i];
+                string state = pad.NeedsConfirmation ? "Identify" : pad.LastError != null ? "Check output"
+                    : pad.IsOutputEnabled ? "Output on" : "Output off";
+                var item = (ComboBoxItem)ControllerComboBox.Items[i];
+                item.Content = $"{pad.Label}  ·  {state}";
+            }
+        }
         ConnectionDot.Fill = (Brush)FindResource(online ? "BrushAccent" : "RawBrush");
-        ConnectionText.Text = online ? _device!.ConnectionLabel : "Preview only";
-        ControllerComboBox.IsEnabled = !_busy && ControllerComboBox.Items.Count > 0;
-        OutputButton.IsEnabled = online && !_busy;
-        OutputButton.Style = (Style)FindResource(active ? typeof(Button) : "Primary");
-        OutputButton.ToolTip = !online ? "Connect a controller to start virtual output." :
-            active ? "Stop the virtual controller." : "Start the virtual Xbox controller. This initializes the HIDMaestro driver.";
-        OutputIcon.Text = active ? "\uE71A" : "\uE768";
-        OutputText.Text = _busy ? "Please wait…" : active ? "Stop output" : "Start output";
-        OutputState.Text = active ? "Output active" : "Output off";
-        OutputState.Foreground = (Brush)FindResource(active ? "BrushAccent" : "BrushTextSecondary");
-        string? problem = _error ?? _lastPipelineError;
-        Status.Foreground = (Brush)FindResource(problem != null ? "RawBrush" : "BrushTextSecondary");
-        Status.Text = problem ?? (online
-            ? "Changes save automatically for this controller."
+        ConnectionText.Text = pending ? "Unassigned" : online ? _device!.Descriptor!.ConnectionLabel : "Preview only";
+        ControllerComboBox.IsEnabled = !_busy && _listed?.Count > 0;
+        OutputButton.IsEnabled = (online || pending) && !_busy;
+        OutputButton.Style = (Style)FindResource(active || identifying ? typeof(Button) : "Primary");
+        OutputButton.ToolTip = pending ? "Assign the selected profile to a physical controller."
+            : !online ? "Connect a controller to start virtual output."
+            : active ? $"Stop output for Pad {_device!.Slot + 1}."
+            : $"Start virtual output for Pad {_device!.Slot + 1}. This initializes HIDMaestro.";
+        OutputIcon.Text = active || identifying ? "\uE71A" : pending ? "\uE7FC" : "\uE768";
+        OutputText.Text = _busy ? "Please wait…" : identifying ? "Cancel" : pending ? "Identify pad"
+            : active ? "Stop output" : "Start output";
+        if (pending)
+            PairHint.Text = identifying
+                ? $"Release A on all unassigned pads. Then press A only on the controller for Pad {_device!.Slot + 1}."
+                : $"No unique device ID. Choose Identify pad to confirm the controller for Pad {_device!.Slot + 1}.";
+        OutputState.Text = outputs switch { 0 => "Output off", 1 => "1 output active", _ => $"{outputs} outputs active" };
+        OutputState.Foreground = (Brush)FindResource(outputs > 0 ? "BrushAccent" : "BrushTextSecondary");
+        Status.Foreground = (Brush)FindResource(problem != null || fault > 0 ? "RawBrush" : "BrushTextSecondary");
+        Status.Text = problem ?? (fault > 0 ? $"Select Pad {fault} to check its output error."
+            : pressed > 0 ? $"A pressed on Pad {pressed}."
+            : pending ? "Each profile keeps its own stick settings. Other pads keep running."
+            : deferred ? "Missing a pad? Stop all outputs, wait two seconds, then refresh."
+            : _listed?.Count > 1 ? "Hold A to see the pad number. Changing selection keeps other outputs running."
+            : online ? "Changes save automatically for this controller."
             : "Drag inside either circle to preview. Connect a controller to save settings.");
     }
 
     private void UpdateDevices()
     {
-        var available = _pipeline.AvailableControllers;
+        var available = _pipeline.Sessions;
         if (ReferenceEquals(available, _listed)) return;
-        var previous = _listed;
         _listed = available;
-        if (previous != null && previous.SequenceEqual(available)) return;
+        string? preferred = _device?.ProfileKey ?? _appSettings.PreferredControllerKey;
+        var selected = available.FirstOrDefault(p => StringComparer.OrdinalIgnoreCase.Equals(p.ProfileKey, preferred))
+            ?? available.FirstOrDefault();
 
         _loading = true;
         ControllerComboBox.Items.Clear();
-        string? preferred = _appSettings.PreferredControllerKey;
-        int selected = -1;
-        if (_device == null)
+        if (available.Count == 0)
         {
             string label = "No controller connected";
             if (preferred != null && _appSettings.Controllers.TryGetValue(preferred, out var pref)
                 && !string.IsNullOrWhiteSpace(pref.DisplayName))
                 label = $"{pref.DisplayName}  ·  Disconnected";
-            else if (available.Count > 0) label = "Choose a controller";
             ControllerComboBox.Items.Add(new ComboBoxItem { Content = label, IsEnabled = false });
-            selected = 0;
+            ControllerComboBox.SelectedIndex = 0;
         }
-        foreach (var device in available)
+        foreach (var pad in available)
         {
-            if (_device?.InstanceId == device.InstanceId) selected = ControllerComboBox.Items.Count;
-            ControllerComboBox.Items.Add(new ComboBoxItem { Content = device.DisplayName, Tag = device.Key });
+            var item = new ComboBoxItem { Content = pad.Label, Tag = pad };
+            ControllerComboBox.Items.Add(item);
+            if (selected == pad) ControllerComboBox.SelectedItem = item;
         }
-        ControllerComboBox.SelectedIndex = selected;
-        ControllerComboBox.IsEnabled = !_busy && available.Count > 0;
         _loading = false;
+        if (selected != _device) SetDevice(selected);
+        RefreshStatus(true);
     }
 
-    private void Refresh_Click(object sender, RoutedEventArgs e)
-    {
-        if (_busy) return;
-        try
-        {
-            _pipeline.RefreshAvailableControllers();
-            _listed = null;
-            UpdateDevices();
-        }
-        catch (Exception ex) { _error = ex.Message; RefreshStatus(); }
-    }
+    private void Refresh_Click(object sender, RoutedEventArgs e) => _pipeline.RefreshAvailableControllers();
 
-    private async void ControllerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ControllerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_busy || _loading || ControllerComboBox.SelectedItem is not ComboBoxItem { Tag: string key }
-            || string.Equals(key, _device?.Key, StringComparison.OrdinalIgnoreCase)) return;
-        _busy = true;
-        RefreshStatus();
-        try
-        {
-            var result = await _pipeline.SwitchControllerAsync(key);
-            if (_closed) return;
-            SetDevice(_pipeline.CurrentDescriptor);
-            if (!result.Success) _error = result.Error ?? "Unable to switch controller.";
-        }
-        catch (Exception ex) { _error = ex.Message; }
-        finally
-        {
-            _busy = false;
-            _listed = null;
-            if (!_closed) { RefreshStatus(); UpdateDevices(); }
-        }
+        if (_busy || _loading || ControllerComboBox.SelectedItem is not ComboBoxItem { Tag: ControllerSession pad }
+            || pad == _device || !_pipeline.Sessions.Contains(pad)) return;
+        _pipeline.CancelIdentification();
+        _appSettings.PreferredControllerKey = pad.ProfileKey;
+        _settingsService.RequestSave(_appSettings);
+        SetDevice(pad);
     }
 
     private async void Output_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || _device == null) return;
+        if (_busy || _device is not { } pad) return;
+        if (pad.NeedsConfirmation)
+        {
+            if (_pipeline.Identifying == pad) _pipeline.CancelIdentification();
+            else _pipeline.BeginIdentification(pad);
+            RefreshStatus(true);
+            return;
+        }
         _busy = true;
         _error = null;
-        RefreshStatus();
+        RefreshStatus(true);
         try
         {
-            if (_pipeline.IsOutputEnabled) await _pipeline.DisableOutputAsync();
-            else await _pipeline.EnableOutputAsync();
+            if (pad.IsOutputEnabled) await _pipeline.DisableOutputAsync(pad);
+            else await _pipeline.EnableOutputAsync(pad);
         }
         catch (Exception ex) { _error = ex.Message; }
         finally
         {
             _busy = false;
-            if (!_closed) RefreshStatus();
+            if (!_closed) RefreshStatus(true);
         }
     }
 }

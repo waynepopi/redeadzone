@@ -21,6 +21,12 @@ come directly from the DLL's [embedded resource](https://github.com/hifihedgehog
 
 ## Windows and .NET
 
+In 2.1.2, Deadzone uses the Windows Configuration Manager APIs in
+`cfgmgr32.dll` to check device ancestry and identify HIDMaestro outputs.
+Windows supplies this system library. The app uses the existing .NET runtime
+to hash controller serials for profile matching. Multi-controller support
+adds no third-party libraries or drivers.
+
 Self-contained releases include the .NET 10 runtime and Windows Desktop runtime
 for WPF. The publish process copies their MIT licenses and third-party notices
 from the selected runtime packs into `licenses/LICENSE-DotNet.txt`,

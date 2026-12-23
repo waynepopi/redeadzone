@@ -1,119 +1,42 @@
-using System;
-using System.Collections.Generic;
 using Deadzone.Core.Models;
 using HIDMaestro;
 
 namespace Deadzone.App.Output;
 
-public sealed class HidMaestroVirtualController : IVirtualController
+internal sealed class HidMaestroVirtualController(HidMaestroOutputFactory factory, int slot) : IVirtualController
 {
-    private const string TargetProfileId = "xbox-series-xs-bt";
-    private const string DurableSlotKey = "deadzone-slot0";
-
+    // The input loop only takes this pad's lock. Starting or stopping a
+    // different pad never holds it, even while Windows enumerates a device.
     private readonly object _sync = new();
-
-    private HMContext? _context;
-    private HMProfile? _profile;
     private HMController? _controller;
     private Dictionary<HMAxis, float>? _axes;
     private HMGamepadState _gamepadState;
+    private HMAxis _leftStickX, _leftStickY, _rightStickX, _rightStickY;
+    private HMAxis _leftTrigger, _rightTrigger;
+    private bool _disposed;
 
-    private HMAxis _leftStickX;
-    private HMAxis _leftStickY;
-    private HMAxis _rightStickX;
-    private HMAxis _rightStickY;
-    private HMAxis _leftTrigger;
-    private HMAxis _rightTrigger;
-
-    private bool _isInitialized;
-
-    public bool IsInitialized
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _isInitialized;
-            }
-        }
-    }
-
-    public bool IsStarted
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _controller != null;
-            }
-        }
-    }
-
-    public string ProfileName => TargetProfileId;
+    public bool IsInitialized { get { lock (_sync) return _axes != null; } }
+    public bool IsStarted { get { lock (_sync) return _controller != null; } }
+    public string ProfileName => HidMaestroOutputFactory.ProfileId;
 
     public void Initialize()
     {
         lock (_sync)
         {
-            if (_isInitialized)
-                return;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_axes != null) return;
 
-            try
-            {
-                _context = new HMContext();
+            var profile = factory.Initialize();
+            _leftStickX = profile.Sticks[0].XAxis;
+            _leftStickY = profile.Sticks[0].YAxis;
+            _rightStickX = profile.Sticks[1].XAxis;
+            _rightStickY = profile.Sticks[1].YAxis;
+            _leftTrigger = profile.Triggers[0].Axis;
+            _rightTrigger = profile.Triggers[1].Axis;
 
-                int profilesLoaded = _context.LoadDefaultProfiles();
-                if (profilesLoaded <= 0)
-                {
-                    throw new InvalidOperationException("HIDMaestro failed to load default profiles.");
-                }
-
-                _context.InstallDriver();
-
-                _profile = _context.GetProfile(TargetProfileId);
-                if (_profile == null)
-                {
-                    throw new InvalidOperationException($"HIDMaestro profile '{TargetProfileId}' was not found.");
-                }
-
-                if (!_profile.IsDeployable)
-                {
-                    throw new InvalidOperationException($"HIDMaestro profile '{TargetProfileId}' is not deployable.");
-                }
-
-                if (_profile.Sticks.Count < 2 || _profile.Triggers.Count < 2)
-                {
-                    throw new InvalidOperationException($"Profile '{TargetProfileId}' does not expose required sticks/triggers.");
-                }
-
-                _leftStickX = _profile.Sticks[0].XAxis;
-                _leftStickY = _profile.Sticks[0].YAxis;
-                _rightStickX = _profile.Sticks[1].XAxis;
-                _rightStickY = _profile.Sticks[1].YAxis;
-
-                _leftTrigger = _profile.Triggers[0].Axis;
-                _rightTrigger = _profile.Triggers[1].Axis;
-
-                _axes = HMGamepadStateHelpers.StandardAxes(_profile, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f);
-                _gamepadState = new HMGamepadState
-                {
-                    Axes = _axes,
-                    Buttons = HMButton.None,
-                    Hat = HMHat.None
-                };
-
-                _isInitialized = true;
-            }
-            catch
-            {
-                _context?.Dispose();
-                _context = null;
-                _profile = null;
-                _controller = null;
-                _axes = null;
-                _isInitialized = false;
-                throw;
-            }
+            // Keep separate mutable reports even though the profile is shared.
+            _axes = HMGamepadStateHelpers.StandardAxes(profile, .5f, .5f, .5f, .5f, 0f, 0f);
+            _gamepadState = new HMGamepadState { Axes = _axes };
         }
     }
 
@@ -121,32 +44,21 @@ public sealed class HidMaestroVirtualController : IVirtualController
     {
         lock (_sync)
         {
-            if (!_isInitialized)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_axes == null) throw new InvalidOperationException("Virtual controller is not initialized.");
+            if (_controller != null) return;
+
+            var controller = factory.Connect(slot);
+            try
             {
-                throw new InvalidOperationException("Virtual controller is not initialized.");
+                WriteFrame(controller, default);
+                _controller = controller;
             }
-
-            if (_controller != null)
+            catch
             {
-                return;
+                controller.Dispose();
+                throw;
             }
-
-            _controller = _context!.CreateController(_profile!, DurableSlotKey);
-
-            if (_axes != null)
-            {
-                _axes[_leftStickX] = 0.5f;
-                _axes[_leftStickY] = 0.5f;
-                _axes[_rightStickX] = 0.5f;
-                _axes[_rightStickY] = 0.5f;
-                _axes[_leftTrigger] = 0.0f;
-                _axes[_rightTrigger] = 0.0f;
-            }
-
-            _gamepadState.Buttons = HMButton.None;
-            _gamepadState.Hat = HMHat.None;
-
-            _controller.SubmitState(in _gamepadState);
         }
     }
 
@@ -154,59 +66,35 @@ public sealed class HidMaestroVirtualController : IVirtualController
     {
         lock (_sync)
         {
-            if (_controller == null || _axes == null)
-            {
-                return;
-            }
-
-            _axes[_leftStickX] = SignedToUnit(state.LeftStick.X);
-            _axes[_leftStickY] = SignedToUnit(-state.LeftStick.Y);
-            _axes[_rightStickX] = SignedToUnit(state.RightStick.X);
-            _axes[_rightStickY] = SignedToUnit(-state.RightStick.Y);
-
-            _axes[_leftTrigger] = Math.Clamp(state.LeftTrigger, 0.0f, 1.0f);
-            _axes[_rightTrigger] = Math.Clamp(state.RightTrigger, 0.0f, 1.0f);
-
-            _gamepadState.Buttons = ConvertButtons(state.Buttons);
-            _gamepadState.Hat = ConvertDPad(state.DPad);
-
-            _controller.SubmitState(in _gamepadState);
+            if (_controller != null) WriteFrame(_controller, state);
         }
+    }
+
+    private void WriteFrame(HMController controller, ControllerState state)
+    {
+        var axes = _axes!;
+        axes[_leftStickX]  = SignedToUnit(state.LeftStick.X);
+        axes[_leftStickY]  = SignedToUnit(-state.LeftStick.Y);
+        axes[_rightStickX] = SignedToUnit(state.RightStick.X);
+        axes[_rightStickY] = SignedToUnit(-state.RightStick.Y);
+        axes[_leftTrigger] = Math.Clamp(state.LeftTrigger, 0f, 1f);
+        axes[_rightTrigger] = Math.Clamp(state.RightTrigger, 0f, 1f);
+        _gamepadState.Buttons = ConvertButtons(state.Buttons);
+        _gamepadState.Hat = ConvertDPad(state.DPad);
+        controller.SubmitState(in _gamepadState);
     }
 
     public void Stop()
     {
         lock (_sync)
         {
-            if (_controller == null)
-            {
-                return;
-            }
-
-            try
-            {
-                if (_axes != null)
-                {
-                    _axes[_leftStickX] = 0.5f;
-                    _axes[_leftStickY] = 0.5f;
-                    _axes[_rightStickX] = 0.5f;
-                    _axes[_rightStickY] = 0.5f;
-                    _axes[_leftTrigger] = 0.0f;
-                    _axes[_rightTrigger] = 0.0f;
-                }
-
-                _gamepadState.Buttons = HMButton.None;
-                _gamepadState.Hat = HMHat.None;
-
-                _controller.SubmitState(in _gamepadState);
-            }
-            catch
-            {
-                // Best effort neutral submit before disposal
-            }
-
-            _controller.Dispose();
+            var controller = _controller;
+            if (controller == null) return;
             _controller = null;
+
+            try { WriteFrame(controller, default); }
+            catch { /* A disconnected device may no longer accept a neutral report. */ }
+            controller.Dispose();
         }
     }
 
@@ -214,13 +102,15 @@ public sealed class HidMaestroVirtualController : IVirtualController
     {
         lock (_sync)
         {
-            Stop();
-
-            _context?.Dispose();
-            _context = null;
-            _profile = null;
-            _axes = null;
-            _isInitialized = false;
+            if (_disposed) return;
+            _disposed = true;
+            try { Stop(); }
+            finally
+            {
+                _axes = null;
+                _gamepadState = default;
+                factory.Release(slot);
+            }
         }
     }
 

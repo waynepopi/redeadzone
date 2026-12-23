@@ -2,6 +2,17 @@
 
 All notable changes to Deadzone will be documented in this file.
 
+## [2.1.2] · Local test build
+
+### Multiple controllers
+- Each connected pad has its own profile, live preview, idle calibration timer and optional virtual Xbox output. One pad can recalibrate while another is in use.
+- The controller menu changes which pad you edit. Switching the preview leaves active outputs running. Disconnecting one pad stops only its output. Reconnecting always starts with output off.
+- Reconnection uses exact device keys. When identical pads are hard to distinguish, choose a profile, select **Identify pad**, release **A** and press it on the intended pad. Held buttons and input from an already assigned pad are ignored.
+- Deadzone checks Windows device information to avoid reading its virtual outputs as physical input. Some XInput connections may appear only after you stop all outputs, wait a few seconds and refresh.
+
+### Dependencies
+- Multi-controller support uses the existing SDL3 and HIDMaestro components, .NET and Windows Configuration Manager. It adds no third-party packages or drivers.
+
 ## [2.1.0]
 
 ### Stick response

@@ -4,7 +4,7 @@
 
 #define MyAppName "Deadzone"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "2.1.2"
 #endif
 #define MyAppPublisher "Deadzone contributors"
 #define MyAppExeName "Deadzone.exe"

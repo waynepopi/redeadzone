@@ -66,6 +66,19 @@ public sealed class SettingsService
                     }
                 }
                 settings.Controllers = sanitizedControllers;
+                var pairing = new ConcurrentDictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+                if (settings.PairingProfiles != null)
+                    foreach (var (model, keys) in settings.PairingProfiles)
+                        if (keys != null)
+                            pairing[model] = keys.Where(k => !string.IsNullOrWhiteSpace(k))
+                                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                settings.PairingProfiles = pairing;
+                var slots = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                var used = new HashSet<int>();
+                if (settings.OutputSlots != null)
+                    foreach (var (key, slot) in settings.OutputSlots)
+                        if (slot is >= 0 and < 256 && used.Add(slot)) slots[key] = slot;
+                settings.OutputSlots = slots;
 
                 return settings;
             }

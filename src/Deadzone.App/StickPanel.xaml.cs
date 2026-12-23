@@ -44,8 +44,11 @@ public partial class StickPanel : UserControl
         _online = online;
         _loading = true;
         Inner.Value = Percent(inner);
-        UpdateRange();
+        // Reset the bound before assigning a new profile, then update the
+        // full-output label from that profile's actual (possibly clamped) value.
+        Outer.Maximum = Math.Max(0, 99 - Inner.Value);
         Outer.Value = Percent(outer);
+        UpdateRange();
         Auto.IsChecked = automatic;
         Plot.Preview = !online;
         PreviewInput = default;

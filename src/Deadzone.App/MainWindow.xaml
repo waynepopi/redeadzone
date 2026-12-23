@@ -65,12 +65,12 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Image Source="{StaticResource BrandLogo}" Width="162" Stretch="Uniform"
                        AutomationProperties.Name="Deadzone" VerticalAlignment="Center"/>
-                <TextBlock Text="2.1" Style="{StaticResource Secondary}" Margin="12,4,0,0"/>
+                <TextBlock Text="2.1.2" Style="{StaticResource Secondary}" Margin="12,4,0,0"/>
             </StackPanel>
         </DockPanel>
         <ScrollViewer Grid.Row="1" x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       HorizontalContentAlignment="Stretch" CanContentScroll="False" Focusable="False">
-            <Grid Height="{Binding ViewportHeight, ElementName=Scroller}" MinHeight="646" MaxWidth="1320">
+            <Grid x:Name="Workspace" Height="{Binding ViewportHeight, ElementName=Scroller}" MinHeight="646" MaxWidth="1320">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -87,7 +87,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="23" Margin="1,0,14,0"/>
                         <ComboBox Grid.Column="1" x:Name="ControllerComboBox" Height="38" MaxDropDownHeight="260" AutomationProperties.Name="Controller"
-                                  SelectionChanged="ControllerComboBox_SelectionChanged"/>
+                                  ToolTip="Choose a pad to tune. Other pads keep running." SelectionChanged="ControllerComboBox_SelectionChanged"/>
                         <Button Grid.Column="2" Width="38" Height="38" Padding="0" Margin="8,0,0,0" Click="Refresh_Click"
                                 AutomationProperties.Name="Refresh controllers" ToolTip="Refresh controllers">
                             <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}"/>
@@ -106,13 +106,22 @@
                     </Grid>
                 </Border>
                 <Grid Grid.Row="1" Margin="22,14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <local:StickPanel x:Name="LeftPanel" Grid.Column="0"/>
-                    <local:StickPanel x:Name="RightPanel" Grid.Column="2"/>
+                    <Border x:Name="PairBanner" Grid.ColumnSpan="3" Visibility="Collapsed"
+                            Background="#172C32" CornerRadius="8" Padding="16,7" Margin="0,0,0,6">
+                        <TextBlock x:Name="PairHint" Foreground="{StaticResource BrushAccent}" TextWrapping="Wrap"
+                                   FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                    </Border>
+                    <local:StickPanel x:Name="LeftPanel" Grid.Row="1" Grid.Column="0"/>
+                    <local:StickPanel x:Name="RightPanel" Grid.Row="1" Grid.Column="2"/>
                 </Grid>
                 <Border Grid.Row="2" Style="{StaticResource Panel}" Margin="22,0" Padding="18,13">
                     <Grid>

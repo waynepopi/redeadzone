@@ -4,13 +4,13 @@
     Packages Deadzone for release: restore, build, test, publish, ZIP, installer, SHA-256.
 
 .PARAMETER Version
-    Release version string, e.g. "2.1.0"
+    Release version string, e.g. "2.1.2"
 
 .PARAMETER ZipOnly
     Build the self-contained ZIP and checksums without Inno Setup or HidHide.
 
 .EXAMPLE
-    .\scripts\package.ps1 -Version 2.1.0
+    .\scripts\package.ps1 -Version 2.1.2
 #>
 
 param(

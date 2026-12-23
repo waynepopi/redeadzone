@@ -25,7 +25,7 @@
             </Border>
             <DockPanel Margin="0,16,0,0">
                 <Button Content="Done" Style="{StaticResource Primary}" DockPanel.Dock="Right" Width="96" IsCancel="True"/>
-                <TextBlock Style="{StaticResource Secondary}" Text="Deadzone 2.1   ·   Windows x64"/>
+                <TextBlock Style="{StaticResource Secondary}" Text="Deadzone 2.1.2   ·   Windows x64"/>
             </DockPanel>
         </StackPanel>
     </ScrollViewer>
