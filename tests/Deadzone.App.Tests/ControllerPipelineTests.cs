@@ -103,13 +103,13 @@ public sealed class ControllerPipelineTests : IDisposable
         _input.Set(Second, .07f);
         await WaitForAsync(() => a.LatestFrame?.Raw.Buttons == ControllerButtons.A &&
                                  b.LatestFrame?.Calibration.QuietMilliseconds > 200);
-        Assert.Equal(0, a.LatestFrame!.Calibration.QuietMilliseconds);
+        Assert.Equal(0, a.LatestFrame!.Value.Calibration.QuietMilliseconds);
 
         _input.Set(First, .08f);
         _input.Set(Second, -.75f);
         await WaitForAsync(() => b.LatestFrame?.Raw.LeftStick.X == -.75f &&
                                  a.LatestFrame?.Calibration.QuietMilliseconds > 200);
-        Assert.Equal(0, b.LatestFrame!.Calibration.QuietMilliseconds);
+        Assert.Equal(0, b.LatestFrame!.Value.Calibration.QuietMilliseconds);
     }
 
     [Fact]
@@ -132,14 +132,14 @@ public sealed class ControllerPipelineTests : IDisposable
         await WaitForAsync(() => resting.LatestFrame?.Calibration.IsCalibrating == true &&
                                  two.Last?.LeftStick.X == 0, timeoutMs: 15000);
 
-        var learned = resting.LatestFrame!.Calibration;
+        var learned = resting.LatestFrame!.Value.Calibration;
         Assert.Equal(5000, learned.QuietMilliseconds);
         Assert.Equal(.09f, learned.LeftInner, 5);
         Assert.Equal(profile, resting.CurrentSettings); // Learning must not overwrite the manual minimum.
         // Confirm that the playing pad continued to poll and submit after the other learned.
         _input.Set(First, .08f, ControllerButtons.A | ControllerButtons.Y);
         await WaitForAsync(() => one.Last?.Buttons == (ControllerButtons.A | ControllerButtons.Y));
-        var active = playing.LatestFrame!;
+        var active = playing.LatestFrame!.Value;
         Assert.Equal(ControllerButtons.A | ControllerButtons.Y, active.Raw.Buttons);
         Assert.Equal(0, active.Calibration.QuietMilliseconds);
         Assert.False(active.Calibration.IsCalibrating);

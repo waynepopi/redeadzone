@@ -86,6 +86,7 @@ public sealed class ControllerPipeline : IDisposable
             if (_stopping || !session.NeedsConfirmation || !_sessions.Contains(session)) return false;
             _released = false;
             _identifying = session;
+            _wake.Set();
             return true;
         }
     }
@@ -128,7 +129,11 @@ public sealed class ControllerPipeline : IDisposable
                         }
                     }
                     Poll(Environment.TickCount64);
-                    _wake.WaitOne(_devices.Length == 0 ? 200 : 4);
+                    // With no assigned pad there is nothing to sample until
+                    // discovery, a user refresh or an identification request.
+                    int wait = _identifying != null || _devices.Length > _unassigned.Length
+                        ? 4 : (int)Math.Clamp(nextScan - Environment.TickCount64, 1, 600);
+                    _wake.WaitOne(wait);
                 }
                 catch (Exception ex)
                 {

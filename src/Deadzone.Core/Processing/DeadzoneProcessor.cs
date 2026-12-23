@@ -3,37 +3,47 @@ using Deadzone.Core.Models;
 
 namespace Deadzone.Core.Processing;
 
-public static class DeadzoneProcessor
+/// <summary>Validated stick thresholds that can be reused until the profile or drift changes.</summary>
+public readonly struct RadialDeadzone
 {
-    public static StickVector ApplyRadial(
-        StickVector input,
-        float deadzone,
-        float outerDeadzone = 0f)
-    {
-        deadzone = DeadzoneSettings.ClampInner(deadzone);
-        outerDeadzone = DeadzoneSettings.ClampOuter(deadzone, outerDeadzone);
+    private readonly float _inner, _outer, _fullTravel, _range;
 
-        if (!float.IsFinite(input.X) || !float.IsFinite(input.Y) || deadzone >= 1f)
+    public RadialDeadzone(float inner, float outer)
+    {
+        _inner = DeadzoneSettings.ClampInner(inner);
+        _outer = DeadzoneSettings.ClampOuter(_inner, outer);
+        _fullTravel = 1f - _outer;
+        _range = _fullTravel - _inner;
+    }
+
+    public StickVector Apply(StickVector input)
+    {
+        if (!float.IsFinite(input.X) || !float.IsFinite(input.Y) || _inner >= 1f)
             return default;
 
-        if (deadzone == 0f && outerDeadzone == 0f)
+        if (_inner == 0f && _outer == 0f)
             return input;
 
         float x = input.X;
         float y = input.Y;
         float magnitude = MathF.Sqrt(x * x + y * y);
-        if (magnitude <= deadzone || magnitude <= float.Epsilon)
+        if (magnitude <= _inner || magnitude <= float.Epsilon)
             return default;
 
         // Preserve the original square corner behavior for inner-only profiles.
         // When outer correction is on, cap the radius before restoring direction.
-        float fullTravel = 1f - outerDeadzone;
-        float outputRadius = outerDeadzone > 0f && magnitude >= fullTravel
+        float outputRadius = _outer > 0f && magnitude >= _fullTravel
             ? 1f
-            : (magnitude - deadzone) / (fullTravel - deadzone);
+            : (magnitude - _inner) / _range;
         float scale = outputRadius / magnitude;
         return new(Math.Clamp(x * scale, -1f, 1f), Math.Clamp(y * scale, -1f, 1f));
     }
+}
+
+public static class DeadzoneProcessor
+{
+    public static StickVector ApplyRadial(StickVector input, float deadzone, float outerDeadzone = 0f) =>
+        new RadialDeadzone(deadzone, outerDeadzone).Apply(input);
 
     public static ControllerState Apply(ControllerState state, DeadzoneSettings settings) =>
         Apply(state, settings, new(settings.LeftStickDeadzone, settings.RightStickDeadzone, 0, false));

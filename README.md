@@ -25,6 +25,12 @@ Close any running copy of Deadzone. Both versions share `%LOCALAPPDATA%\Deadzone
 
 Some XInput connections give Deadzone too little information to distinguish a newly connected physical pad from a virtual output. If discovery is deferred, stop output on **all** pads, wait a few seconds and refresh the controller list. Identify the reconnected pad if prompted, then restart the outputs you want.
 
+### Performance in 2.1.2
+
+Connected pads keep the same input polling interval. Each change to a corrected stick, trigger, button or D-pad goes to the virtual controller on the poll that detects it. If the entire corrected state stays the same, Deadzone refreshes it every 100 ms. Small movements inside a dead zone still reach the raw preview and drift calibration.
+
+Minimizing the window or hiding it in the tray suspends preview updates. Input, drift monitoring and active outputs continue. Restoring the window shows the latest values.
+
 ## What's new in 2.1.0
 
 - **Tune both ends of each stick.** Set an inner zone to filter small movements and an outer zone to reach full response early. A 10% outer setting gives full output at 90% travel.

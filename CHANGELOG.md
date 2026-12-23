@@ -10,6 +10,11 @@ All notable changes to Deadzone will be documented in this file.
 - Reconnection uses exact device keys. When identical pads are hard to distinguish, choose a profile, select **Identify pad**, release **A** and press it on the intended pad. Held buttons and input from an already assigned pad are ignored.
 - Deadzone checks Windows device information to avoid reading its virtual outputs as physical input. Some XInput connections may appear only after you stop all outputs, wait a few seconds and refresh.
 
+### Performance
+- Deadzone sends each changed Xbox report on the poll that detects it and refreshes an unchanged report every 100 ms. A new output always sends its first sample. Stopping output or unplugging a pad still releases held controls immediately.
+- Stick calibration keeps running while the preview is minimized or hidden. The window suspends its refresh timer and draws the latest values on restore.
+- The input loop reuses frame storage, stick thresholds and unchanged results. An A press updates the pad indicator without rebuilding the controller menu.
+
 ### Dependencies
 - Multi-controller support uses the existing SDL3 and HIDMaestro components, .NET and Windows Configuration Manager. It adds no third-party packages or drivers.
 

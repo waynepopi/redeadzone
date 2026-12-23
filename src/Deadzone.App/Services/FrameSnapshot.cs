@@ -3,7 +3,7 @@ using Deadzone.Core.Processing;
 
 namespace Deadzone.App.Services;
 
-public sealed record FrameSnapshot(
+public readonly record struct FrameSnapshot(
     ControllerState Raw,
     ControllerState Processed,
     CalibrationResult Calibration);

@@ -112,8 +112,8 @@ public sealed class SettingsService
         lock (_lock)
         {
             _pendingSettings = settings;
-            _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(OnDebounceElapsed, null, delayMs, Timeout.Infinite);
+            _debounceTimer ??= new Timer(OnDebounceElapsed);
+            _debounceTimer.Change(delayMs, Timeout.Infinite);
         }
     }
 

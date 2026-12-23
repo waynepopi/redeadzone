@@ -26,7 +26,8 @@ public partial class MainWindow : Window
     private IReadOnlyList<ControllerSession>? _listed;
     private bool _loading, _busy, _closed;
     private string? _error;
-    private (bool active, bool identifying, bool deferred, int outputs, int pressed, int fault, string? problem)? _lastStatus;
+    private (bool active, bool identifying, bool deferred, int outputs, int fault, string? problem)? _lastStatus;
+    private int _lastPressed;
     private int _idleShown = -1;
 
     public MainWindow()
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
         Tick();
 
         _timer.Tick += (_, _) => Tick();
+        IsVisibleChanged += (_, _) => UpdatePreviewTimer();
         Loaded += Window_Loaded;
         Closing += Window_Closing;
     }
@@ -71,11 +73,21 @@ public partial class MainWindow : Window
         {
             _error = $"Controller input unavailable. {ex.Message}";
         }
-        _timer.Start();
+        UpdatePreviewTimer();
         RefreshStatus(true);
         if (_appSettings.StartMinimizedToTray &&
             Environment.GetCommandLineArgs().Contains("--startup", StringComparer.OrdinalIgnoreCase))
             HideToTray();
+    }
+
+    // The controller pipeline owns sampling, calibration and output. The UI
+    // dispatcher need not wake 30 times per second while the window is hidden.
+    private void UpdatePreviewTimer()
+    {
+        bool show = !_closed && IsLoaded && IsVisible && WindowState != WindowState.Minimized;
+        if (_timer.IsEnabled == show) return;
+        _timer.IsEnabled = show;
+        if (show) Tick();
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -96,6 +108,7 @@ public partial class MainWindow : Window
         Maximize.ToolTip = max ? "Restore" : "Maximize";
         if (WindowState == WindowState.Minimized && _appSettings.MinimizeToTray)
             HideToTray();
+        UpdatePreviewTimer();
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -124,12 +137,10 @@ public partial class MainWindow : Window
 
     private void Tick()
     {
-        if (_closed) return;
+        if (_closed || (IsLoaded && (!IsVisible || WindowState == WindowState.Minimized))) return;
         if (!_busy && !ControllerComboBox.IsDropDownOpen) UpdateDevices();
         RefreshStatus();
 
-        // Input processing and calibration continue in the pipeline when the UI is hidden.
-        if (IsLoaded && (!IsVisible || WindowState == WindowState.Minimized)) return;
         if (_device == null)
         {
             var raw = new ControllerState(LeftPanel.PreviewInput, RightPanel.PreviewInput, 0, 0,
@@ -211,15 +222,21 @@ public partial class MainWindow : Window
                 var pad = _listed[i];
                 if (pad.IsOutputEnabled) ++outputs;
                 if (pad.LastError != null) fault = pad.Slot + 1;
-                if (pad.LatestFrame is { } frame && (frame.Raw.Buttons & ControllerButtons.A) != 0)
+                if (pad.APressed)
                     pressed = pad.Slot + 1;
             }
         }
 
         bool deferred = _pipeline.HasDeferredDevices;
         string? problem = _error ?? _device?.LastError ?? _pipeline.LastError;
-        var current = (active, identifying, deferred, outputs, pressed, fault, problem);
-        if (!force && _lastStatus == current) return;
+        var current = (active, identifying, deferred, outputs, fault, problem);
+        bool statusChanged = force || _lastStatus != current;
+        if (!statusChanged && _lastPressed == pressed) return;
+        _lastPressed = pressed;
+        // An A press changes just the footer. Leave the controller list and
+        // output controls intact during play.
+        UpdateFooter(problem, fault, pressed, pending, deferred, online);
+        if (!statusChanged) return;
         _lastStatus = current;
 
         if (_listed != null && _listed.Count == ControllerComboBox.Items.Count)
@@ -251,6 +268,10 @@ public partial class MainWindow : Window
                 : $"No unique device ID. Choose Identify pad to confirm the controller for Pad {_device!.Slot + 1}.";
         OutputState.Text = outputs switch { 0 => "Output off", 1 => "1 output active", _ => $"{outputs} outputs active" };
         OutputState.Foreground = (Brush)FindResource(outputs > 0 ? "BrushAccent" : "BrushTextSecondary");
+    }
+
+    private void UpdateFooter(string? problem, int fault, int pressed, bool pending, bool deferred, bool online)
+    {
         Status.Foreground = (Brush)FindResource(problem != null || fault > 0 ? "RawBrush" : "BrushTextSecondary");
         Status.Text = problem ?? (fault > 0 ? $"Select Pad {fault} to check its output error."
             : pressed > 0 ? $"A pressed on Pad {pressed}."

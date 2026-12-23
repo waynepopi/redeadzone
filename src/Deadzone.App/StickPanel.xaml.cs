@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -12,7 +13,7 @@ public partial class StickPanel : UserControl
     private int _suggestion, _previousSecond = -1;
     private long _sampleStart, _clearAfter;
     private float _peak;
-    private StickVector? _lastRaw, _lastOutput;
+    private (int X, int Y)? _rawText, _outputText;
     private int _activePercent = -1, _lastLimit = -1;
     public float MinimumInner => (float)(Inner.Value / 100);
     public float OuterZone => (float)(Outer.Value / 100);
@@ -85,10 +86,8 @@ public partial class StickPanel : UserControl
     public void Render(StickVector raw, StickVector output, float effective, float limit)
     {
         Plot.Update(raw, output, effective, OuterZone);
-        if (_lastRaw != raw) RawAxes.Text = Format(raw);
-        if (_lastOutput != output) OutputAxes.Text = Format(output);
-        _lastRaw = raw;
-        _lastOutput = output;
+        ShowAxes(RawAxes, raw, ref _rawText);
+        ShowAxes(OutputAxes, output, ref _outputText);
         int percent = Percent(effective);
         if (_activePercent != percent || _lastLimit != Percent(limit))
         {
@@ -107,8 +106,18 @@ public partial class StickPanel : UserControl
     }
 
     private static int Percent(float value) => (int)Math.Round(value * 100);
-    private static string Format(StickVector v) =>
-        FormattableString.Invariant($"X {v.X:+0.000;-0.000; 0.000}  Y {v.Y:+0.000;-0.000; 0.000}");
+    private static void ShowAxes(TextBlock label, StickVector value, ref (int X, int Y)? previous)
+    {
+        // Only the numeric readout is rounded. Drawing, sampling and output
+        // all retain the original input, even for a single hardware step.
+        static int Milli(float v) => (int)MathF.Round(v * 1000, MidpointRounding.AwayFromZero);
+        static char Sign(int v) => v > 0 ? '+' : v < 0 ? '-' : ' ';
+        int x = Milli(value.X), y = Milli(value.Y);
+        if (previous == (x, y)) return;
+        previous = (x, y);
+        label.Text = string.Create(CultureInfo.InvariantCulture,
+            $"X {Sign(x)}{Math.Abs(x / 1000d):F3}  Y {Sign(y)}{Math.Abs(y / 1000d):F3}");
+    }
 
     private void Describe()
     {

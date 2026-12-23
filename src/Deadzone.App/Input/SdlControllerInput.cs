@@ -14,6 +14,7 @@ public sealed unsafe class SdlControllerInput : IControllerInput
     private readonly object _sync = new();
     private readonly Dictionary<uint, Pad> _pads = new();
     private readonly ControllerIdentity _identity = new();
+    private bool _checkDuplicates;
     private bool _initialized;
     private bool _outputActive;
     private long _admitOpaqueAfter;
@@ -70,7 +71,8 @@ public sealed unsafe class SdlControllerInput : IControllerInput
             try
             {
                 // A transient omission from GetGamepads must not stop another pad.
-                foreach (var pair in _pads.ToArray())
+                // Dictionary.Remove during enumeration is supported on .NET Core 3+.
+                foreach (var pair in _pads)
                     if (!SDL_GamepadConnected((SDL_Gamepad*)pair.Value.Handle)) Close(pair.Key);
 
                 bool deferred = false;
@@ -95,7 +97,14 @@ public sealed unsafe class SdlControllerInput : IControllerInput
                     Open(ids[i]);
                 }
                 _hasDeferredDevices = deferred;
-                _identity.RejectDuplicates(_pads.Values.Select(p => p.SerialKey));
+                // Serial keys are fixed for each open handle. A disconnect cannot
+                // create a collision or make an already ambiguous key trustworthy.
+                if (_checkDuplicates)
+                {
+                    _identity.RejectDuplicates(_pads.Values.Select(p => p.SerialKey));
+                    _checkDuplicates = false;
+                }
+                if (_pads.Count == 0) return Array.Empty<ControllerDescriptor>();
                 var result = new List<ControllerDescriptor>(_pads.Count);
                 foreach (var (id, pad) in _pads)
                 {
@@ -138,6 +147,7 @@ public sealed unsafe class SdlControllerInput : IControllerInput
             string model = $"pad:{guidHex}_{vendor:X4}_{product:X4}_{version:X4}_{name}";
             string? serialKey = ControllerIdentity.SerialKey(model, SDL_GetGamepadSerial(handle));
             _pads.Add((uint)id, new Pad((IntPtr)handle, name, model, serialKey));
+            if (serialKey != null) _checkDuplicates = true;
             handle = null; // The dictionary now owns this reference.
         }
         finally
@@ -219,17 +229,12 @@ public sealed unsafe class SdlControllerInput : IControllerInput
             if (SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_RIGHT_STICK))
                 buttons |= ControllerButtons.RightStick;
 
-            if (SDL_GamepadHasButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE))
-            {
-                if (SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE))
-                    buttons |= ControllerButtons.Guide;
-            }
-
-            if (SDL_GamepadHasButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_MISC1))
-            {
-                if (SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_MISC1))
-                    buttons |= ControllerButtons.Share;
-            }
+            // Unmapped buttons read as false. Probe the current mapping directly,
+            // just like the face buttons, without a second lookup per poll.
+            if (SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_GUIDE))
+                buttons |= ControllerButtons.Guide;
+            if (SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_MISC1))
+                buttons |= ControllerButtons.Share;
 
             bool dpadUp = SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_UP);
             bool dpadDown = SDL_GetGamepadButton(pad, SDL_GamepadButton.SDL_GAMEPAD_BUTTON_DPAD_DOWN);
