@@ -1,55 +1,53 @@
 ![Deadzone. From center to full tilt.](assets/brand/banner.png)
 
-# Deadzone 2.1.2 · Local test build
+# Deadzone 2.1.2
 
-Deadzone helps you tune thumbsticks on Windows. Compare raw and corrected movement, then send each controller’s adjusted input to its own virtual Xbox Series X|S controller. The app reads input with SDL3 and creates virtual output with HIDMaestro.
+Tune each thumbstick on Windows, compare raw and corrected movement, and send each controller’s input to its own virtual Xbox Series X|S controller. Deadzone uses SDL3 for input and HIDMaestro for virtual output.
 
-**Testing two controllers?** Use the local 2.1.2 build or [build it from this source](#build-and-test). Each controller has its own saved settings, idle timer and output switch. The public 2.1.0 downloads below support one active controller at a time.
+## Download for Windows x64
 
-## Stable downloads · 2.1.0 for Windows x64
+[**Windows installer**](https://github.com/waynepopi/redeadzone/releases/download/v2.1.2/Deadzone-v2.1.2-Setup.exe) · [**Standalone ZIP**](https://github.com/waynepopi/redeadzone/releases/download/v2.1.2/Deadzone-v2.1.2-win-x64.zip) · [SHA-256 checksums](https://github.com/waynepopi/redeadzone/releases/download/v2.1.2/SHA256SUMS.txt) · [Release notes](https://github.com/waynepopi/redeadzone/releases/tag/v2.1.2)
 
-[Setup wizard](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/Deadzone-v2.1.0-Setup.exe) · [Standalone ZIP](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/Deadzone-v2.1.0-win-x64.zip) · [SHA-256 checksums](https://github.com/waynepopi/redeadzone/releases/download/v2.1.0/SHA256SUMS.txt) · [Release notes](https://github.com/waynepopi/redeadzone/releases/tag/v2.1.0)
+Both packages include the .NET runtime and require administrator access on Windows 10 or 11. The installer offers the optional HidHide driver for games that detect duplicate input. The ZIP leaves out that installer. Both builds are unsigned.
 
-Both 2.1.0 packages include the .NET runtime. The setup wizard also offers HidHide as an optional driver. In 2.1.0 switching controllers stops output. Check the preview after reconnecting identical controllers because the older build can confuse them.
+**Upgrading from 2.1.0?** Close Deadzone first. Both versions use `%LOCALAPPDATA%\Deadzone\settings.json`. Back up this file if you plan to switch back.
 
-## Test two controllers with 2.1.2
+## What's new in 2.1.2
 
-Close any running copy of Deadzone. Both versions share `%LOCALAPPDATA%\Deadzone\settings.json`. Back up that file first if you want to restore your original settings later.
+- **Use multiple controllers at once.** Each pad has its own settings, idle timer and output switch. One can calibrate while you play on another.
+- **Identify identical pads.** If a controller has no unique ID, choose its profile and press **A** when prompted. A button held before the prompt cannot claim a profile.
+- **Switch previews without interrupting play.** Changing the selected pad leaves other outputs running. Unplugging a controller stops only its own output.
+- **Reduce background work.** The app reuses input buffers, skips duplicate reports between periodic refreshes and pauses drawing when hidden.
 
-1. Extract the entire local `Deadzone-v2.1.2-win-x64.zip` to a separate folder. Launch **Deadzone.exe** and check that **Settings** shows 2.1.2.
-2. Connect both controllers before starting output. Open the controller menu and choose the first profile. If you see **Identify pad**, select it, release **A**, then press **A** on the intended controller. A held button or a press on an already assigned pad won’t claim another profile. Repeat for the second pad if prompted.
-3. Move one stick at a time. Check the preview for each pad and set different inner zones, for example 5% on one and 12% on the other. Switch between them to verify that each keeps its values.
-4. Turn on **Auto-adjust inner** for one pad. Leave it untouched for eight seconds while playing on the other. At the default wait time, the resting pad should start calibrating. Its **Active inner** value rises only if drift warrants it.
-5. To test in a game, select **Start output** for each pad separately. Switching the menu changes the preview and controls while both outputs keep running. **Stop output** affects the selected pad.
-6. Unplug one pad. Its output stops while the other keeps working. Reconnect the pad, identify it again if prompted and check its settings. **Output starts off after every reconnect.** Start it again when ready.
-
-Some XInput connections give Deadzone too little information to distinguish a newly connected physical pad from a virtual output. If discovery is deferred, stop output on **all** pads, wait a few seconds and refresh the controller list. Identify the reconnected pad if prompted, then restart the outputs you want.
-
-### Performance in 2.1.2
-
-Connected pads keep the same input polling interval. Each change to a corrected stick, trigger, button or D-pad goes to the virtual controller on the poll that detects it. If the entire corrected state stays the same, Deadzone refreshes it every 100 ms. Small movements inside a dead zone still reach the raw preview and drift calibration.
-
-Minimizing the window or hiding it in the tray suspends preview updates. Input, drift monitoring and active outputs continue. Restoring the window shows the latest values.
-
-## What's new in 2.1.0
-
-- **Tune both ends of each stick.** Set an inner zone to filter small movements and an outer zone to reach full response early. A 10% outer setting gives full output at 90% travel.
-- **Adapt to changing drift.** Enable auto-adjust on either stick. After eight quiet seconds by default, it learns at rest and pauses during play. The minimum, wait time and automatic limit are adjustable.
-- **Try it without a controller.** Drag either stick in the redesigned preview. Compare the raw ring with the output dot, watch the live percentages and reset each stick independently.
-- **Measure drift on demand.** Run a three-second test, cancel it, or apply the suggested inner zone when it finishes.
-- **Keep existing profiles.** Manual values carry forward. Auto-adjust starts off and outer zones start at zero. Reconnecting restores the last selected profile when the device can be identified.
-- **Start virtual output when needed.** Driver setup waits until you select **Start output**. Preview still works if output setup fails. The app reuses unchanged frames and skips rendering while hidden.
-
-![Deadzone 2.1.0 showing live input, independent inner and outer controls, and idle calibration in preview mode](assets/brand/preview.png)
+![Deadzone 2.1.2 with two simulated controllers sending output and Pad 1 selected for tuning](assets/brand/preview.png)
 
 ## Quick start
 
-1. Run the installer, or extract the entire ZIP to a folder and run **Deadzone.exe**. Windows requests administrator access at launch.
-2. Connect a gamepad and choose it from the list. Use the refresh button if it does not appear. With no controller connected, drag inside either circle to try the response. The arrow keys move a focused preview by one percentage point. Double-click or press Home to center it. Preview edits are temporary.
-3. Compare the amber **Raw input** ring with the green **Output** dot. Tune each stick independently. Settings save automatically for the connected controller.
-4. Select **Start output** to initialize the HIDMaestro driver and create a virtual controller. Select **Stop output** to turn it off. Reconnecting a controller always leaves its output off.
+1. Run the installer or extract the entire ZIP. Launch **Deadzone.exe** and approve the Windows administrator prompt.
+2. Connect your controllers before starting output. Choose a pad from the menu. If you see **Identify pad**, follow the [pairing steps](#using-two-controllers).
+3. Compare the amber **Raw input** ring with the green **Output** dot. Tune each stick independently. Deadzone saves the connected pad’s settings automatically.
+4. Select **Start output** to initialize HIDMaestro and create the selected pad’s virtual controller. Repeat for each pad you want to use in a game. **Stop output** affects only the selected pad.
 
-The app is designed for Windows 10 and 11 on x64. The build is unsigned. The ZIP does not contain the optional HidHide installer. Keep the supporting files and license notices alongside the executable.
+**No controller connected?** Drag inside either circle to try the response. The arrow keys move a focused preview by one percentage point. Double-click or press Home to center it. Preview edits are temporary.
+
+## Using two controllers
+
+1. Connect both pads together once so Deadzone can create separate profiles. Select the first profile in the controller menu.
+2. If prompted, select **Identify pad**. Release **A** on all unassigned controllers, then press **A** on the intended pad only. Repeat for the second profile. Hold **A** on a paired controller to see its pad number at the bottom of the window.
+3. Move one stick at a time to check the preview. Try different inner zones, such as 5% on Pad 1 and 12% on Pad 2. Switch between them to check that each keeps its values.
+4. Turn on **Auto-adjust inner** for one pad and leave it untouched for eight seconds while playing on the other. At the default wait time, the resting pad starts monitoring drift. **Active inner** rises only if the drift warrants a larger correction.
+
+**After reconnecting**, confirm the profile again if prompted. Output always starts off for the returning pad. Choose **Start output** when ready.
+
+Some XInput connections give Deadzone too little information to distinguish a newly connected physical pad from a virtual output. If a pad is missing, stop output on **all** pads, wait a few seconds and refresh the controller list. Identify the returning controller if prompted, then restart the outputs you want.
+
+## Performance
+
+Connected pads keep the same input polling interval. Each change to a corrected stick, trigger, button or D-pad goes to the virtual controller on the poll that detects it. When the corrected state stays the same, Deadzone refreshes it every 100 ms. Small movements inside a dead zone still reach the raw preview and drift calibration.
+
+Minimizing the window or hiding it in the tray suspends preview updates. Input, calibration and active outputs continue. Restoring the window shows the latest values.
+
+In a simulation with a 4 ms polling interval, unchanged input produced 10,000 output reports over 250,000 polls. Continuously changing output produced all 250,000 reports. These counts measure calls to the output interface. Tests with two physical controllers and live HIDMaestro output are still pending.
 
 ## Tune a stick
 
@@ -71,7 +69,7 @@ Turn on **Auto-adjust inner** for the affected stick. Choose a manual minimum be
 
 Leave both sticks near center and release the buttons, triggers and D-pad. The countdown shows when calibration will begin. The app uses stable raw readings and ignores one isolated high sample per measurement window. It adds a one-point margin, rounds up to a whole percentage and respects the available travel. **Active inner** shows the actual correction.
 
-After the initial wait, calibration checks once a second while idle. The correction rises to cover sustained drift and falls by at most one percentage point per check. Movement pauses learning and keeps the last correction. Editing a profile or reconnecting its pad restarts calibration from the manual values. Learned values stay in memory. In 2.1.2, switching the preview leaves each pad’s timer running.
+After the initial wait, calibration checks once a second while idle. The correction rises to cover sustained drift and falls by at most one percentage point per check. Movement pauses learning and keeps the last correction. Editing a profile or reconnecting its pad restarts calibration from the manual values. Learned values stay in memory. Switching the preview leaves each pad’s timer running.
 
 The idle check allows two percentage points of movement from each starting position and up to 2% trigger noise. Both sticks must remain within 15% of center, or the chosen auto limit if higher. Large changes restart the wait. A steady, very light hold can resemble drift. Use a conservative limit or turn off automatic adjustment if you often hold small aim inputs.
 
@@ -81,19 +79,17 @@ Select **Test drift**, leave that stick untouched for three seconds and inspect 
 
 ## Controller selection and settings
 
-In 2.1.2 the controller menu selects the pad to edit. A reliable device ID lets Deadzone restore the matching profile. The pad number helps you find that profile in Deadzone. Your game can assign its own player numbers.
-
-**For identical pads without unique IDs, connect both together once to create separate profiles.** Deadzone asks you to confirm a saved profile when a pad without a unique ID reconnects, even if it is the only pad connected. Choose the profile by its pad number, select **Identify pad** and press **A** on that physical controller. Hold **A** on a paired pad to see its number at the bottom of the window.
+The controller menu selects the pad to edit. A reliable device ID lets Deadzone restore the matching profile. If a pad has no unique ID, Deadzone asks for confirmation before restoring its profile, even when only one pad is connected. Your game may assign different player numbers.
 
 Use **Settings** to start at sign-in through Windows Task Scheduler, start in the tray, or minimize to the tray. Double-click the tray icon to restore the window. Closing the window exits the application.
 
-Profiles and preferences are stored in `%LOCALAPPDATA%\Deadzone\settings.json`. Profiles from before 2.1 retain their manual values with outer adjustment at zero and auto-adjust off. When a usable device serial is available, 2.1.2 uses a hash of it in the profile key. The application does not require an account or transmit controller readings.
+Profiles and preferences are stored in `%LOCALAPPDATA%\Deadzone\settings.json`. Profiles from before 2.1 retain their manual values with outer adjustment at zero and auto-adjust off. When a usable device serial is available, Deadzone uses a hash of it in the profile key. The application does not require an account or transmit controller readings.
 
 ## Troubleshooting
 
 | Symptom | What to try |
 | --- | --- |
-| Controller not detected | Reconnect it, refresh the list, and confirm it is available to SDL3. In 2.1.2, stop all outputs before refreshing if discovery was deferred. If you use HidHide, check its Applications list. |
+| Controller not detected | Reconnect it, refresh the list, and confirm it is available to SDL3. Stop all outputs before refreshing if discovery was deferred. If you use HidHide, check its Applications list. |
 | No output in a game | Check for **Output on** beside the selected pad. If initialization fails, read the message at the bottom of the window. Physical input and tuning remain available. |
 | Double input | Some games see both the physical and virtual controllers. Select only the virtual device in the game or configure HidHide below. |
 | Auto-adjust stays paused | Release all controls and watch the raw readings. Check for a held button or trigger, movement, or a stick resting beyond the idle threshold. |

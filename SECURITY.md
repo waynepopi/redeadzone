@@ -30,8 +30,4 @@ Deadzone is a local desktop utility that does not make network requests, does no
 
 ## Supported versions
 
-| Version | Supported |
-|---------|-----------|
-| 0.1.0   | ✅ Yes    |
-
-Only the latest release receives security fixes.
+Only the [latest release](https://github.com/waynepopi/redeadzone/releases/latest) receives security fixes.

@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: Deadzone version
-      description: Found in Add/Remove Programs or the title bar.
-      placeholder: "e.g. 0.1.0"
+      description: Open Settings in Deadzone to find the version.
+      placeholder: "e.g. 2.1.2"
     validations:
       required: true
 
@@ -64,7 +64,7 @@ body:
       label: Steps to reproduce
       placeholder: |
         1. Connect controller via USB
-        2. Click ENABLE
+        2. Click Start output
         3. ...
     validations:
       required: true

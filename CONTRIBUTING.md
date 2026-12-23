@@ -48,13 +48,14 @@ Virtual Controller (HIDMaestro)
 - `src/Deadzone.Core` — pure processing logic (no UI, no SDL, no HIDMaestro)
 - `src/Deadzone.App`  — WPF application (SDL input, HIDMaestro output, UI)
 - `tests/Deadzone.Core.Tests` — xUnit tests for processing logic
+- `tests/Deadzone.App.Tests` — controller identity, calibration, output and performance tests
 
 ## Running the packager locally
 
-Requires Inno Setup 7 installed at the default location.
+Use `-ZipOnly` for the self-contained Windows ZIP. To also build the installer, install Inno Setup 7 at the default location and omit `-ZipOnly`.
 
 ```powershell
-.\scripts\package.ps1 -Version 0.1.0
+.\scripts\package.ps1 -Version 2.1.2 -ZipOnly
 ```
 
 ## Opening a pull request

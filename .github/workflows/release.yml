@@ -81,23 +81,28 @@ jobs:
           $notes = @"
           ## Deadzone $tag
 
-          Set inner and outer dead zones independently and calibrate drift while the controller is idle.
+          Tune multiple controllers at once. Each pad has its own saved stick settings, idle calibration timer and virtual Xbox output.
 
-          ### Requirements
-          - Windows 10 or Windows 11 (64-bit, x64)
-          - Administrator privileges
+          ### Using multiple controllers
+          - Connect the pads before starting output. Choose a profile from the controller menu.
+          - If you see **Identify pad**, release **A** on all unassigned pads, then press **A** on the intended controller.
+          - Select **Start output** for each pad. You can switch previews while both outputs keep running. A reconnected pad starts with its output off.
 
-          ### Installation
-          - **Installer (recommended):** Download and run ``Deadzone-v$ver-Setup.exe``
-          - **ZIP build:** Extract ``Deadzone-v$ver-win-x64.zip`` and run ``Deadzone.exe`` as Administrator
+          ### Performance
+          - Deadzone sends changes on the poll that detects them and refreshes unchanged output every 100 ms.
+          - Minimizing the window or hiding it in the tray pauses drawing. Input and calibration continue.
 
-          ### Important notes
-          - Deadzone requires administrator privileges to create the virtual controller.
-          - HidHide is an optional driver in the installer. Configure controller hiding manually after installation.
-          - This release is **not code-signed**. Windows SmartScreen may warn about the installer. Verify the SHA-256 hash against ``SHA256SUMS.txt``.
+          ### Install on Windows 10 or 11 (x64)
+          Both packages include the .NET runtime. Close any running copy before upgrading. Deadzone requests administrator access at launch.
 
-          ### Checksums
-          See ``SHA256SUMS.txt`` attached to this release.
+          - Run ``Deadzone-v$ver-Setup.exe`` for the setup wizard and optional HidHide driver.
+          - For the standalone build, extract all of ``Deadzone-v$ver-win-x64.zip`` and run ``Deadzone.exe``.
+          - These builds are unsigned. Verify your download against ``SHA256SUMS.txt``.
+
+          ### Controller compatibility
+          Multi-controller tests used simulated pads. Physical controller and live driver testing remains pending. If a newly connected pad is missing, stop all outputs, wait a few seconds and refresh the controller list.
+
+          [Setup and pairing guide](https://github.com/waynepopi/redeadzone/blob/$tag/README.md) · [Changelog](https://github.com/waynepopi/redeadzone/blob/$tag/CHANGELOG.md)
 
           ---
           *Deadzone is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Microsoft or Xbox.*

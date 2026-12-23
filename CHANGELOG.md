@@ -2,7 +2,7 @@
 
 All notable changes to Deadzone will be documented in this file.
 
-## [2.1.2] · Local test build
+## [2.1.2]
 
 ### Multiple controllers
 - Each connected pad has its own profile, live preview, idle calibration timer and optional virtual Xbox output. One pad can recalibrate while another is in use.
